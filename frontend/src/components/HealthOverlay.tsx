@@ -35,22 +35,6 @@ export function HealthOverlay({ health, backendReachable, checking }: HealthOver
     );
   }
 
-  if (health && !health.ollama) {
-    return (
-      <div className="grid min-h-screen place-items-center bg-surface px-6 text-ink">
-        <div className="w-full max-w-xl border border-line bg-white p-6 shadow-pane">
-          <div className="mb-4 flex items-center gap-3">
-            <AlertTriangle className="h-6 w-6 text-signal-amber" />
-            <h1 className="text-lg font-semibold">Ollama required</h1>
-          </div>
-          <p className="text-sm leading-6 text-zinc-700">
-            Start Ollama locally on port <code className="rounded bg-zinc-100 px-1.5 py-1">11434</code> and install <code className="rounded bg-zinc-100 px-1.5 py-1">qwen2.5-coder:7b</code>.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   if (health && !health.embedding_model) {
     return (
       <div className="grid min-h-screen place-items-center bg-surface px-6 text-ink">

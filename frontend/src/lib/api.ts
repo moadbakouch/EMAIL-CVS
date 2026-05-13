@@ -36,6 +36,11 @@ export async function fetchSimilarCandidates(candidateId: string): Promise<Candi
   return response.data;
 }
 
+export async function fetchStatus(): Promise<{ pending: number }> {
+  const response = await api.get<{ pending: number }>("/api/status");
+  return response.data;
+}
+
 export function documentUrl(documentPath: string): string {
   const filename = documentPath.split("/").pop() ?? documentPath;
   return `${API_BASE_URL}/api/documents/${encodeURIComponent(filename)}`;

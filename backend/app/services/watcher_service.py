@@ -54,14 +54,14 @@ class WatcherRuntime:
 def _get_unprocessed_pdfs(resumes_dir: Path) -> list[Path]:
     from sqlalchemy import select
 
-    from app.models.schema import Candidate
+    from app.models.schema import IngestedFile
 
     db: Session = SessionLocal()
     try:
-        processed = set(db.scalars(select(Candidate.document_path)).all())
+        ingested = set(db.scalars(select(IngestedFile.path)).all())
     finally:
         db.close()
-    return [p for p in sorted(resumes_dir.glob("*.pdf")) if str(p) not in processed]
+    return [p for p in sorted(resumes_dir.glob("*.pdf")) if str(p) not in ingested]
 
 
 def _wait_until_stable(path: Path, attempts: int = 10) -> bool:
@@ -92,9 +92,23 @@ async def resume_worker(queue: asyncio.Queue[Path]) -> None:
             queue.task_done()
 
 
+def _record_ingested(db: Session, path: Path) -> None:
+    from app.models.schema import IngestedFile
+
+    try:
+        db.add(IngestedFile(path=str(path)))
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 def _process_with_session(path: Path) -> None:
     db: Session = SessionLocal()
     try:
         process_resume_file(db, path)
+        # Record regardless of accept/reject so restarts never re-queue this file.
+        # Only skipped when an exception propagates (e.g. Ollama timeout) so the
+        # file can be retried on the next startup.
+        _record_ingested(db, path)
     finally:
         db.close()

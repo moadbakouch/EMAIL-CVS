@@ -72,3 +72,15 @@ class WorkHistory(Base):
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     candidate: Mapped[Candidate] = relationship(back_populates="work_history")
+
+
+class IngestedFile(Base):
+    """Tracks every PDF path that has been run through the ingestion pipeline.
+
+    Keyed by absolute path so that restarts never re-queue already-processed
+    files even when email-dedup causes document_path to change on the Candidate.
+    """
+
+    __tablename__ = "ingested_files"
+
+    path: Mapped[str] = mapped_column(String, primary_key=True)
