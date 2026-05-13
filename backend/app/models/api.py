@@ -14,13 +14,18 @@ class WorkHistoryExtract(BaseModel):
     @field_validator("start_date", "end_date", mode="before")
     @classmethod
     def parse_loose_dates(cls, value: object) -> object:
-        if value in ("", "null", "None", "Present", "present", None):
+        if value in ("", "null", "None", "Present", "present", "actuel", "Actuel",
+                     "aujourd'hui", "current", "Current", None):
             return None
-        if isinstance(value, str) and len(value) == 4 and value.isdigit():
+        if not isinstance(value, str):
+            return value
+        if len(value) == 4 and value.isdigit():
             return f"{value}-01-01"
-        if isinstance(value, str) and len(value) == 7:
+        if len(value) == 7 and value[4] == "-":
             return f"{value}-01"
-        return value
+        if len(value) == 10 and value[4] == "-" and value[7] == "-":
+            return value
+        return None
 
 
 class CandidateExtract(BaseModel):

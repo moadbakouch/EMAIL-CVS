@@ -1,13 +1,14 @@
-import { AlertTriangle, Loader2, ServerCrash } from "lucide-react";
+import { AlertTriangle, Loader2, RefreshCw, ServerCrash } from "lucide-react";
 import type { HealthResponse } from "../lib/types";
 
 interface HealthOverlayProps {
   health: HealthResponse | null;
   backendReachable: boolean;
   checking: boolean;
+  onRestart?: () => void;
 }
 
-export function HealthOverlay({ health, backendReachable, checking }: HealthOverlayProps) {
+export function HealthOverlay({ health, backendReachable, checking, onRestart }: HealthOverlayProps) {
   if (checking) {
     return (
       <div className="grid min-h-screen place-items-center bg-surface text-ink">
@@ -28,8 +29,20 @@ export function HealthOverlay({ health, backendReachable, checking }: HealthOver
             <h1 className="text-lg font-semibold">Backend unavailable</h1>
           </div>
           <p className="text-sm leading-6 text-zinc-700">
-            Start the FastAPI backend with <code className="rounded bg-zinc-100 px-1.5 py-1">venv/bin/python -m uvicorn app.main:app --app-dir backend --reload</code>.
+            {onRestart
+              ? "The backend process could not be reached. Try restarting it below."
+              : <>Start the FastAPI backend with <code className="rounded bg-zinc-100 px-1.5 py-1">venv/bin/python -m uvicorn app.main:app --app-dir backend --reload</code>.</>}
           </p>
+          {onRestart && (
+            <button
+              type="button"
+              onClick={onRestart}
+              className="mt-4 flex h-10 items-center gap-2 border border-brand-700 px-4 text-sm font-medium text-brand-700 hover:bg-brand-50"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Restart Backend
+            </button>
+          )}
         </div>
       </div>
     );

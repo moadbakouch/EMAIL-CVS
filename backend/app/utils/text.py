@@ -3,27 +3,30 @@ from __future__ import annotations
 import json
 import re
 import string
+import unicodedata
 from typing import Any
 
 
 CV_KEYWORDS = [
-    "experience",
-    "education",
-    "skills",
-    "university",
-    "bachelor",
-    "summary",
-    "employment",
-    "technologies",
-    "projects",
-    "certifications",
-    "career",
+    # English
+    "experience", "education", "skills", "university", "bachelor",
+    "summary", "employment", "technologies", "projects", "certifications",
+    "career", "curriculum", "linkedin", "profile", "objective",
+    # French
+    "formation", "competences", "professionnel", "diplome", "entreprise",
+    "poste", "stage",
+    # Spanish
+    "experiencia", "habilidades", "formacion",
 ]
 
 
 def normalize_for_keyword_scan(text: str) -> str:
+    # Strip diacritics so accented chars match base form:
+    # expérience→experience, compétences→competences, diplôme→diplome
+    nfkd = unicodedata.normalize("NFKD", text)
+    no_accents = "".join(c for c in nfkd if not unicodedata.combining(c))
     translator = str.maketrans("", "", string.punctuation)
-    return text.lower().translate(translator)
+    return no_accents.lower().translate(translator)
 
 
 def count_cv_keywords(text: str) -> int:

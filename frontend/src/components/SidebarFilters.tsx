@@ -1,14 +1,18 @@
 import * as Checkbox from "@radix-ui/react-checkbox";
 import * as Popover from "@radix-ui/react-popover";
 import * as Slider from "@radix-ui/react-slider";
-import { Check, Filter, Loader2, RefreshCw, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { Check, Filter, Loader2, Power, RefreshCw, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { triggerIndexing } from "../lib/api";
 import { useCandidateStore } from "../stores/useCandidateStore";
 
 type IndexState = "idle" | "loading" | { queued: number };
 
-export function SidebarFilters() {
+interface SidebarFiltersProps {
+  onRestartBackend?: () => void;
+}
+
+export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
   const filters = useCandidateStore((state) => state.filters);
   const skills = useCandidateStore((state) => state.skills);
   const setExperienceRange = useCandidateStore((state) => state.setExperienceRange);
@@ -135,7 +139,7 @@ export function SidebarFilters() {
         </section>
       </div>
 
-      <div className="mt-auto border-t border-line p-4">
+      <div className="mt-auto border-t border-line p-4 space-y-2">
         <button
           type="button"
           onClick={() => void handleIndex()}
@@ -155,11 +159,21 @@ export function SidebarFilters() {
           )}
         </button>
         {typeof indexState === "object" && (
-          <p className="mt-2 text-center text-xs text-zinc-500">
+          <p className="text-center text-xs text-zinc-500">
             {indexState.queued === 0
               ? "All CVs already indexed"
               : `${indexState.queued} CV${indexState.queued === 1 ? "" : "s"} queued for indexing`}
           </p>
+        )}
+        {onRestartBackend && (
+          <button
+            type="button"
+            onClick={onRestartBackend}
+            className="flex h-10 w-full items-center justify-center gap-2 border border-line text-sm font-medium text-zinc-600 hover:bg-zinc-50"
+          >
+            <Power className="h-4 w-4" />
+            Restart Backend
+          </button>
         )}
       </div>
     </aside>

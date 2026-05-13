@@ -80,6 +80,10 @@ def process_resume_file(db: Session, file_path: Path) -> Candidate | None:
     except RejectedDocument:
         db.rollback()
         return None
+    except Exception as exc:
+        logger.warning("LLM extraction failed for %s: %s", file_path.name, exc)
+        db.rollback()
+        return None
 
 
 def candidate_query() -> Select[tuple[Candidate]]:

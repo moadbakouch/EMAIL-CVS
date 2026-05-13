@@ -65,6 +65,31 @@ export default function App() {
   });
   const sidecarRef = useRef<Child | null>(null);
 
+  async function restartBackend() {
+    setChecking(true);
+    setBackendReachable(false);
+    if (sidecarRef.current) {
+      try { await sidecarRef.current.kill(); } catch { /* ignore */ }
+      sidecarRef.current = null;
+    }
+    await new Promise((r) => window.setTimeout(r, 800));
+    sidecarRef.current = await startBackendSidecar();
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      try {
+        const payload = await fetchHealth();
+        setHealth(payload);
+        setBackendReachable(true);
+        setChecking(false);
+        void fetchCandidates();
+        return;
+      } catch {
+        await new Promise((r) => window.setTimeout(r, 1000));
+      }
+    }
+    setChecking(false);
+    setBackendReachable(false);
+  }
+
   useEffect(() => {
     let cancelled = false;
 
@@ -136,7 +161,14 @@ export default function App() {
   }, [backendReachable, fetchCandidates]);
 
   if (checking || !backendReachable) {
-    return <HealthOverlay health={health} backendReachable={backendReachable} checking={checking} />;
+    return (
+      <HealthOverlay
+        health={health}
+        backendReachable={backendReachable}
+        checking={checking}
+        onRestart={window.__TAURI__ ? () => void restartBackend() : undefined}
+      />
+    );
   }
 
   return (
@@ -151,7 +183,7 @@ export default function App() {
         <IndexingBanner pending={procStatus.pending} totalFiles={procStatus.totalFiles} />
       )}
       <main className="grid min-h-0 flex-1 grid-cols-[280px_minmax(520px,1fr)_430px] overflow-hidden bg-surface text-ink max-xl:grid-cols-[250px_minmax(460px,1fr)_390px] max-lg:min-h-0 max-lg:flex-none max-lg:h-auto max-lg:grid-cols-1 max-lg:overflow-auto">
-        <SidebarFilters />
+        <SidebarFilters onRestartBackend={window.__TAURI__ ? () => void restartBackend() : undefined} />
         <CandidateTable />
         <CandidateDetail />
       </main>
