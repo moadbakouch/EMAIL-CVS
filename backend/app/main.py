@@ -16,7 +16,7 @@ from app.routes.documents import router as documents_router
 from app.routes.health import router as health_router
 from app.services.imap_service import imap_poll_loop
 from app.services.vector_service import ensure_vector_table, get_embedding_model
-from app.services.watcher_service import WatcherRuntime, resume_worker
+from app.services.watcher_service import WatcherRuntime, _get_unprocessed_pdfs, resume_worker
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 settings = get_settings()
@@ -31,6 +31,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     queue: asyncio.Queue[Path] = asyncio.Queue()
     tasks: list[asyncio.Task[None]] = [asyncio.create_task(resume_worker(queue))]
     watcher: WatcherRuntime | None = None
+
+    existing = await asyncio.to_thread(_get_unprocessed_pdfs, settings.resumes_dir)
+    for pdf_path in existing:
+        await queue.put(pdf_path)
+    if existing:
+        logging.getLogger(__name__).info("Queued %d existing resumes for processing", len(existing))
 
     if settings.enable_watcher:
         watcher = WatcherRuntime(settings.resumes_dir, queue)
