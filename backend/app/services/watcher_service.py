@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from pathlib import Path
+
+from sqlalchemy.orm import Session
+from watchdog.events import FileCreatedEvent, FileSystemEventHandler
+from watchdog.observers import Observer
+
+from app.database.database import SessionLocal
+from app.services.candidate_service import process_resume_file
+
+logger = logging.getLogger(__name__)
+
+
+class ResumeCreatedHandler(FileSystemEventHandler):
+    def __init__(self, loop: asyncio.AbstractEventLoop, queue: asyncio.Queue[Path]) -> None:
+        self.loop = loop
+        self.queue = queue
+
+    def on_created(self, event: FileCreatedEvent) -> None:
+        if event.is_directory:
+            return
+        path = Path(event.src_path)
+        if path.suffix.lower() != ".pdf":
+            return
+        self.loop.call_soon_threadsafe(self.queue.put_nowait, path)
+
+
+class WatcherRuntime:
+    def __init__(self, resumes_dir: Path, queue: asyncio.Queue[Path]) -> None:
+        self.resumes_dir = resumes_dir
+        self.queue = queue
+        self.observer: Observer | None = None
+
+    def start(self, loop: asyncio.AbstractEventLoop) -> None:
+        handler = ResumeCreatedHandler(loop, self.queue)
+        observer = Observer()
+        observer.schedule(handler, str(self.resumes_dir), recursive=False)
+        observer.start()
+        self.observer = observer
+        logger.info("Watching %s for new resumes", self.resumes_dir)
+
+    def stop(self) -> None:
+        if not self.observer:
+            return
+        self.observer.stop()
+        self.observer.join(timeout=5)
+        self.observer = None
+
+
+def _wait_until_stable(path: Path, attempts: int = 10) -> bool:
+    previous_size = -1
+    for _ in range(attempts):
+        if not path.exists():
+            return False
+        size = path.stat().st_size
+        if size > 0 and size == previous_size:
+            return True
+        previous_size = size
+        time.sleep(0.5)
+    return path.exists() and path.stat().st_size > 0
+
+
+async def resume_worker(queue: asyncio.Queue[Path]) -> None:
+    while True:
+        path = await queue.get()
+        try:
+            stable = await asyncio.to_thread(_wait_until_stable, path)
+            if not stable:
+                logger.warning("Skipping unstable or missing PDF: %s", path)
+                continue
+            await asyncio.to_thread(_process_with_session, path)
+        except Exception:
+            logger.exception("Resume processing failed for %s", path)
+        finally:
+            queue.task_done()
+
+
+def _process_with_session(path: Path) -> None:
+    db: Session = SessionLocal()
+    try:
+        process_resume_file(db, path)
+    finally:
+        db.close()

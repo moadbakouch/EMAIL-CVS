@@ -1,0 +1,51 @@
+from __future__ import annotations
+
+import logging
+import shutil
+from pathlib import Path
+
+import fitz
+
+from app.config import get_settings
+from app.utils.text import count_cv_keywords, trim_to_words
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
+
+
+class RejectedDocument(Exception):
+    """Raised when a PDF does not pass the CV classification gate."""
+
+
+def extract_first_page_text(file_path: Path) -> str:
+    with fitz.open(file_path) as document:
+        if document.page_count == 0:
+            return ""
+        return document[0].get_text()
+
+
+def extract_full_text(file_path: Path, max_words: int = 3000) -> str:
+    text_parts: list[str] = []
+    with fitz.open(file_path) as document:
+        for page in document:
+            text_parts.append(page.get_text())
+    return trim_to_words("\n".join(text_parts), max_words=max_words)
+
+
+def move_to_rejected(file_path: Path) -> Path:
+    destination = settings.rejected_pdfs_dir / file_path.name
+    counter = 1
+    while destination.exists():
+        destination = settings.rejected_pdfs_dir / f"{file_path.stem}_{counter}{file_path.suffix}"
+        counter += 1
+    shutil.move(str(file_path), str(destination))
+    logger.info("Rejected non-CV PDF moved to %s", destination)
+    return destination
+
+
+def assert_cv_like_pdf(file_path: Path) -> None:
+    first_page_text = extract_first_page_text(file_path)
+    keyword_count = count_cv_keywords(first_page_text)
+    if keyword_count < 3:
+        move_to_rejected(file_path)
+        raise RejectedDocument(f"PDF failed CV keyword gate: {file_path.name}")

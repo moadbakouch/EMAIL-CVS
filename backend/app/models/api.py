@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class WorkHistoryExtract(BaseModel):
+    company: str | None = None
+    title: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+
+    @field_validator("start_date", "end_date", mode="before")
+    @classmethod
+    def parse_loose_dates(cls, value: object) -> object:
+        if value in ("", "null", "None", "Present", "present", None):
+            return None
+        if isinstance(value, str) and len(value) == 4 and value.isdigit():
+            return f"{value}-01-01"
+        if isinstance(value, str) and len(value) == 7:
+            return f"{value}-01"
+        return value
+
+
+class CandidateExtract(BaseModel):
+    first_name: str | None = None
+    last_name: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    location: str | None = None
+    years_of_experience: float | None = None
+    seniority_level: str | None = None
+    skills: list[str] = Field(default_factory=list)
+    work_history: list[WorkHistoryExtract] = Field(default_factory=list)
+
+
+class SkillRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+
+
+class WorkHistoryRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    company_name: str | None
+    job_title: str | None
+    start_date: date | None
+    end_date: date | None
+
+
+class CandidateRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    first_name: str | None
+    last_name: str | None
+    email: str | None
+    phone: str | None
+    location: str | None
+    years_of_experience: float | None
+    seniority_level: str | None
+    document_path: str
+    parsed_at: datetime
+    skills: list[SkillRead]
+    work_history: list[WorkHistoryRead]
+
+
+class HealthRead(BaseModel):
+    status: str
+    database: bool
+    ollama: bool
+    ollama_message: str | None = None
+    embedding_model: bool
+
+
+class CandidateListRead(BaseModel):
+    candidates: list[CandidateRead]
+    skills: list[str]
