@@ -36,9 +36,14 @@ export async function fetchSimilarCandidates(candidateId: string): Promise<Candi
   return response.data;
 }
 
-export async function fetchStatus(): Promise<{ pending: number }> {
-  const response = await api.get<{ pending: number }>("/api/status");
+export async function triggerIndexing(): Promise<{ queued: number }> {
+  const response = await api.post<{ queued: number }>("/api/index");
   return response.data;
+}
+
+export async function fetchStatus(): Promise<{ pending: number; totalFiles: number }> {
+  const response = await api.get<{ pending: number; total_files: number }>("/api/status");
+  return { pending: response.data.pending, totalFiles: response.data.total_files };
 }
 
 export function documentUrl(documentPath: string): string {

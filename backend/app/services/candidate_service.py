@@ -4,7 +4,6 @@ import logging
 from pathlib import Path
 
 from sqlalchemy import Select, func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.api import CandidateExtract
@@ -37,19 +36,8 @@ def create_candidate_from_extract(
     extract: CandidateExtract,
     document_path: Path,
 ) -> Candidate:
-    if extract.email:
-        existing = db.scalar(select(Candidate).where(Candidate.email == extract.email))
-        if existing:
-            logger.info("Updating existing candidate with email %s", extract.email)
-            candidate = existing
-            candidate.skills.clear()
-            candidate.work_history.clear()
-        else:
-            candidate = Candidate(document_path=str(document_path))
-            db.add(candidate)
-    else:
-        candidate = Candidate(document_path=str(document_path))
-        db.add(candidate)
+    candidate = Candidate(document_path=str(document_path))
+    db.add(candidate)
 
     candidate.first_name = extract.first_name
     candidate.last_name = extract.last_name
@@ -92,10 +80,6 @@ def process_resume_file(db: Session, file_path: Path) -> Candidate | None:
     except RejectedDocument:
         db.rollback()
         return None
-    except IntegrityError:
-        db.rollback()
-        logger.exception("Candidate insert failed for %s", file_path)
-        raise
 
 
 def candidate_query() -> Select[tuple[Candidate]]:

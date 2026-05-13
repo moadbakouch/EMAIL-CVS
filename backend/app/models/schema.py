@@ -29,7 +29,7 @@ class Candidate(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uuid_string)
     first_name: Mapped[str | None] = mapped_column(String, nullable=True)
     last_name: Mapped[str | None] = mapped_column(String, nullable=True)
-    email: Mapped[str | None] = mapped_column(String, unique=True, nullable=True)
+    email: Mapped[str | None] = mapped_column(String, nullable=True)
     phone: Mapped[str | None] = mapped_column(String, nullable=True)
     location: Mapped[str | None] = mapped_column(String, nullable=True)
     years_of_experience: Mapped[float | None] = mapped_column(Float, nullable=True)

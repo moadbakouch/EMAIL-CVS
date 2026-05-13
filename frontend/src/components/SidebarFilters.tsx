@@ -1,8 +1,12 @@
 import * as Checkbox from "@radix-ui/react-checkbox";
 import * as Popover from "@radix-ui/react-popover";
 import * as Slider from "@radix-ui/react-slider";
-import { Check, Filter, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { Check, Filter, Loader2, RefreshCw, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { useState } from "react";
+import { triggerIndexing } from "../lib/api";
 import { useCandidateStore } from "../stores/useCandidateStore";
+
+type IndexState = "idle" | "loading" | { queued: number };
 
 export function SidebarFilters() {
   const filters = useCandidateStore((state) => state.filters);
@@ -10,6 +14,18 @@ export function SidebarFilters() {
   const setExperienceRange = useCandidateStore((state) => state.setExperienceRange);
   const toggleSkill = useCandidateStore((state) => state.toggleSkill);
   const fetchCandidates = useCandidateStore((state) => state.fetchCandidates);
+  const [indexState, setIndexState] = useState<IndexState>("idle");
+
+  async function handleIndex() {
+    setIndexState("loading");
+    try {
+      const { queued } = await triggerIndexing();
+      setIndexState({ queued });
+      setTimeout(() => setIndexState("idle"), 3000);
+    } catch {
+      setIndexState("idle");
+    }
+  }
 
   const resetFilters = () => {
     useCandidateStore.setState({
@@ -117,6 +133,34 @@ export function SidebarFilters() {
             </Popover.Content>
           </Popover.Root>
         </section>
+      </div>
+
+      <div className="mt-auto border-t border-line p-4">
+        <button
+          type="button"
+          onClick={() => void handleIndex()}
+          disabled={indexState === "loading"}
+          className="flex h-10 w-full items-center justify-center gap-2 border border-brand-700 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {indexState === "loading" ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Scanning…
+            </>
+          ) : (
+            <>
+              <RefreshCw className="h-4 w-4" />
+              Scan for new CVs
+            </>
+          )}
+        </button>
+        {typeof indexState === "object" && (
+          <p className="mt-2 text-center text-xs text-zinc-500">
+            {indexState.queued === 0
+              ? "All CVs already indexed"
+              : `${indexState.queued} CV${indexState.queued === 1 ? "" : "s"} queued for indexing`}
+          </p>
+        )}
       </div>
     </aside>
   );

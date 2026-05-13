@@ -28,13 +28,41 @@ async function startBackendSidecar(): Promise<Child | null> {
   }
 }
 
+function IndexingBanner({ pending, totalFiles }: { pending: number; totalFiles: number }) {
+  const processed = Math.max(0, totalFiles - pending);
+  const pct = totalFiles > 0 ? Math.round((processed / totalFiles) * 100) : 0;
+  return (
+    <div className="shrink-0 border-b border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-900">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+          <span className="font-medium">Indexing CVs with AI</span>
+          <span className="text-blue-600">
+            {processed}&nbsp;/&nbsp;{totalFiles}
+          </span>
+        </div>
+        <span className="tabular-nums text-blue-600">{pct}%</span>
+      </div>
+      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-blue-200">
+        <div
+          className="h-full rounded-full bg-blue-600 transition-all duration-700 ease-out"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const fetchCandidates = useCandidateStore((state) => state.fetchCandidates);
   const filters = useCandidateStore((state) => state.filters);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [checking, setChecking] = useState(true);
   const [backendReachable, setBackendReachable] = useState(false);
-  const [pending, setPending] = useState(0);
+  const [procStatus, setProcStatus] = useState<{ pending: number; totalFiles: number }>({
+    pending: 0,
+    totalFiles: 0,
+  });
   const sidecarRef = useRef<Child | null>(null);
 
   useEffect(() => {
@@ -86,16 +114,21 @@ export default function App() {
     }
   }, [backendReachable, fetchCandidates, filters.maxExperience, filters.minExperience, filters.selectedSkills]);
 
-  // Poll queue depth every 2 s; auto-refresh candidate list when the queue drains.
+  // Poll queue depth every 2 s.
+  // prevPending starts at -1 (sentinel) so the first poll at pending=0 still
+  // triggers a candidate refetch — this covers the case where processing
+  // finishes before the first interval fires.
   useEffect(() => {
     if (!backendReachable) return;
-    let prev = 0;
+    let prevPending = -1;
     const id = setInterval(() => {
       void fetchStatus()
-        .then(({ pending: next }) => {
-          if (prev > 0 && next === 0) void fetchCandidates();
-          prev = next;
-          setPending(next);
+        .then((s) => {
+          const firstPoll = prevPending === -1;
+          const drained = prevPending > 0 && s.pending === 0;
+          if ((firstPoll && s.pending === 0) || drained) void fetchCandidates();
+          prevPending = s.pending;
+          setProcStatus(s);
         })
         .catch(() => undefined);
     }, 2000);
@@ -114,11 +147,8 @@ export default function App() {
           Ollama offline — new CVs won&apos;t be extracted until Ollama is running.
         </div>
       )}
-      {pending > 0 && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-800">
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-          Processing {pending} {pending === 1 ? "CV" : "CVs"}&hellip;
-        </div>
+      {procStatus.pending > 0 && (
+        <IndexingBanner pending={procStatus.pending} totalFiles={procStatus.totalFiles} />
       )}
       <main className="grid min-h-0 flex-1 grid-cols-[280px_minmax(520px,1fr)_430px] overflow-hidden bg-surface text-ink max-xl:grid-cols-[250px_minmax(460px,1fr)_390px] max-lg:min-h-0 max-lg:flex-none max-lg:h-auto max-lg:grid-cols-1 max-lg:overflow-auto">
         <SidebarFilters />
