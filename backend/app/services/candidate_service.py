@@ -19,6 +19,19 @@ def _clean_skill_name(name: str) -> str:
     return " ".join(name.strip().split())
 
 
+def _is_skill_like(name: str) -> bool:
+    if not name or len(name) > 50:
+        return False
+    words = name.split()
+    # More than 6 words is almost certainly a sentence fragment
+    if len(words) > 6:
+        return False
+    # Ends with period or contains verb-like punctuation
+    if name.endswith(".") or name.endswith(";"):
+        return False
+    return True
+
+
 def _skill_for_name(db: Session, name: str) -> Skill | None:
     cleaned = _clean_skill_name(name)
     if not cleaned:
@@ -49,7 +62,10 @@ def create_candidate_from_extract(
     candidate.document_path = str(document_path)
 
     for skill_name in extract.skills:
-        skill = _skill_for_name(db, skill_name)
+        cleaned = _clean_skill_name(skill_name)
+        if not _is_skill_like(cleaned):
+            continue
+        skill = _skill_for_name(db, cleaned)
         if skill and skill not in candidate.skills:
             candidate.skills.append(skill)
 

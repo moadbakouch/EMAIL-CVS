@@ -1,9 +1,12 @@
 import { Document, Page, pdfjs } from "react-pdf";
 import { FileText, GitCompareArrows, Mail, Phone } from "lucide-react";
+import { useEffect, useState } from "react";
 import { documentUrl } from "../lib/api";
 import { useCandidateStore } from "../stores/useCandidateStore";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
+
+const SKILLS_PREVIEW = 10;
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
@@ -27,6 +30,8 @@ export function CandidateDetail() {
   const selectedCandidateId = useCandidateStore((state) => state.selectedCandidateId);
   const findSimilar = useCandidateStore((state) => state.findSimilar);
   const candidate = candidates.find((item) => item.id === selectedCandidateId) ?? null;
+  const [showAllSkills, setShowAllSkills] = useState(false);
+  useEffect(() => { setShowAllSkills(false); }, [selectedCandidateId]);
 
   if (!candidate) {
     return (
@@ -82,17 +87,30 @@ export function CandidateDetail() {
 
           <div className="mb-4">
             <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Skills</div>
-            <div className="flex flex-wrap gap-1.5">
-              {candidate.skills.length > 0 ? (
-                candidate.skills.map((skill) => (
-                  <span key={skill.id} className="border border-brand-100 bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700">
-                    {skill.name}
-                  </span>
-                ))
-              ) : (
-                <span className="text-sm text-zinc-500">No skills parsed</span>
-              )}
-            </div>
+            {candidate.skills.length > 0 ? (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  {(showAllSkills ? candidate.skills : candidate.skills.slice(0, SKILLS_PREVIEW)).map((skill) => (
+                    <span key={skill.id} className="border border-brand-100 bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700">
+                      {skill.name}
+                    </span>
+                  ))}
+                </div>
+                {candidate.skills.length > SKILLS_PREVIEW && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllSkills((v) => !v)}
+                    className="mt-2 text-xs text-zinc-500 hover:text-zinc-700"
+                  >
+                    {showAllSkills
+                      ? "Show less"
+                      : `+${candidate.skills.length - SKILLS_PREVIEW} more`}
+                  </button>
+                )}
+              </>
+            ) : (
+              <span className="text-sm text-zinc-500">No skills parsed</span>
+            )}
           </div>
 
           <div>

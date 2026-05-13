@@ -27,7 +27,7 @@ Schema:
   "location": string | null,
   "years_of_experience": number | null,
   "seniority_level": "Junior" | "Mid" | "Senior" | "Lead" | null,
-  "skills": string[],
+  "skills": string[],  // short keyword-style only — e.g. "Python", "Project Management", "React Native". Never full sentences. Max 4 words per skill.
   "work_history": [
     {{
       "company": string | null,
