@@ -44,3 +44,8 @@ export interface CandidateFilters {
   maxExperience: number;
   selectedSkills: string[];
 }
+
+export interface UserSettings {
+  gemini_api_key: string | null; // masked value from server
+  provider: "gemini" | "ollama";
+}

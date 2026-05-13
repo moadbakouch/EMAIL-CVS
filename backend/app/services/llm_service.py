@@ -45,7 +45,26 @@ Resume text:
 """.strip()
 
 
-def extract_candidate_with_ollama(resume_text: str) -> CandidateExtract:
+def _extract_with_gemini(resume_text: str, api_key: str) -> CandidateExtract:
+    import google.generativeai as genai
+    genai.configure(api_key=api_key)
+    model = genai.GenerativeModel(
+        "gemini-1.5-pro",
+        system_instruction="You extract structured candidate data from resumes. Return only valid JSON, no prose.",
+    )
+    response = model.generate_content(
+        build_extraction_prompt(resume_text),
+        generation_config=genai.GenerationConfig(
+            temperature=0.0,
+            response_mime_type="application/json",
+        ),
+    )
+    raw = response.text or ""
+    parsed = parse_json_object(raw)
+    return CandidateExtract.model_validate(parsed)
+
+
+def _extract_with_ollama(resume_text: str) -> CandidateExtract:
     response = requests.post(
         f"{settings.ollama_url.rstrip('/')}/api/generate",
         json={
@@ -62,6 +81,16 @@ def extract_candidate_with_ollama(resume_text: str) -> CandidateExtract:
     raw_result = payload.get("response", "")
     parsed = parse_json_object(raw_result)
     return CandidateExtract.model_validate(parsed)
+
+
+def extract_candidate(resume_text: str) -> CandidateExtract:
+    from app.services.user_settings import get_gemini_key
+    api_key = get_gemini_key()
+    if api_key:
+        logger.debug("Extracting via Gemini 1.5 Pro")
+        return _extract_with_gemini(resume_text, api_key)
+    logger.debug("Extracting via Ollama")
+    return _extract_with_ollama(resume_text)
 
 
 def check_ollama() -> tuple[bool, str | None]:

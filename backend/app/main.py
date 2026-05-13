@@ -14,6 +14,7 @@ from app.database.database import init_db
 from app.routes.candidates import router as candidates_router
 from app.routes.documents import router as documents_router
 from app.routes.health import router as health_router
+from app.routes.settings import router as settings_router
 from app.routes.status import router as status_router
 from app.services.imap_service import imap_poll_loop
 from app.services.vector_service import ensure_vector_table, get_embedding_model
@@ -74,6 +75,7 @@ app.include_router(health_router)
 app.include_router(candidates_router)
 app.include_router(documents_router)
 app.include_router(status_router)
+app.include_router(settings_router)
 
 
 @app.get("/")

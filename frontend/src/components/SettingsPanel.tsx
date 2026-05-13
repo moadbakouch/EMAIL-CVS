@@ -1,0 +1,123 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { Check, Settings, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { fetchSettings, saveSettings } from "../lib/api";
+import type { UserSettings } from "../lib/types";
+
+export function SettingsPanel() {
+  const [open, setOpen] = useState(false);
+  const [settings, setSettings] = useState<UserSettings | null>(null);
+  const [keyInput, setKeyInput] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    void fetchSettings().then((s) => {
+      setSettings(s);
+      setKeyInput("");
+    });
+  }, [open]);
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      const updated = await saveSettings(keyInput.trim() || null);
+      setSettings(updated);
+      setKeyInput("");
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const provider = settings?.provider ?? "ollama";
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger asChild>
+        <button
+          type="button"
+          className="flex h-10 w-full items-center justify-center gap-2 border border-line text-sm font-medium text-zinc-600 hover:bg-zinc-50"
+        >
+          <Settings className="h-4 w-4" />
+          Settings
+        </button>
+      </Dialog.Trigger>
+
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 border border-line bg-white p-6 shadow-pane">
+          <div className="mb-5 flex items-center justify-between">
+            <Dialog.Title className="text-base font-semibold">Settings</Dialog.Title>
+            <Dialog.Close asChild>
+              <button type="button" className="grid h-7 w-7 place-items-center text-zinc-500 hover:text-zinc-800">
+                <X className="h-4 w-4" />
+              </button>
+            </Dialog.Close>
+          </div>
+
+          {/* Provider status */}
+          <div className="mb-5 flex items-center gap-2 rounded border border-line bg-zinc-50 px-3 py-2 text-sm">
+            <span className={`h-2 w-2 rounded-full ${provider === "gemini" ? "bg-green-500" : "bg-zinc-400"}`} />
+            <span className="text-zinc-700">
+              {provider === "gemini" ? "Using Gemini 1.5 Pro" : "Using local Ollama"}
+            </span>
+          </div>
+
+          {/* Gemini key section */}
+          <div className="space-y-2">
+            <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              Gemini API Key
+            </label>
+            {settings?.gemini_api_key && (
+              <p className="text-xs text-zinc-500">
+                Current: <span className="font-mono">{settings.gemini_api_key}</span>
+              </p>
+            )}
+            <input
+              type="password"
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value)}
+              placeholder={settings?.gemini_api_key ? "Enter new key to replace…" : "AIza…"}
+              className="h-10 w-full border border-line bg-white px-3 text-sm font-mono outline-none focus:border-brand-700 focus:ring-1 focus:ring-brand-100"
+            />
+            <p className="text-xs text-zinc-400">
+              Get your key at{" "}
+              <span className="font-medium text-zinc-600">aistudio.google.com/apikey</span>.
+              When set, CVs are extracted with Gemini 1.5 Pro instead of Ollama.
+            </p>
+          </div>
+
+          <div className="mt-5 flex items-center justify-between">
+            {settings?.gemini_api_key && (
+              <button
+                type="button"
+                onClick={() => { setKeyInput(""); void saveSettings(null).then(setSettings); }}
+                className="text-xs text-zinc-500 hover:text-signal-red"
+              >
+                Remove key (switch to Ollama)
+              </button>
+            )}
+            <div className="ml-auto flex items-center gap-2">
+              {saved && (
+                <span className="flex items-center gap-1 text-xs text-green-600">
+                  <Check className="h-3.5 w-3.5" /> Saved
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleSave()}
+                disabled={saving || !keyInput.trim()}
+                className="flex h-9 items-center gap-2 border border-brand-700 px-4 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {saving ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

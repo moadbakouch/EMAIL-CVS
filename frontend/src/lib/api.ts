@@ -1,5 +1,5 @@
 import axios from "axios";
-import type { Candidate, CandidateListResponse, HealthResponse } from "./types";
+import type { Candidate, CandidateListResponse, HealthResponse, UserSettings } from "./types";
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
@@ -49,4 +49,16 @@ export async function fetchStatus(): Promise<{ pending: number; totalFiles: numb
 export function documentUrl(documentPath: string): string {
   const filename = documentPath.split("/").pop() ?? documentPath;
   return `${API_BASE_URL}/api/documents/${encodeURIComponent(filename)}`;
+}
+
+export async function fetchSettings(): Promise<UserSettings> {
+  const response = await api.get<UserSettings>("/api/settings");
+  return response.data;
+}
+
+export async function saveSettings(geminiApiKey: string | null): Promise<UserSettings> {
+  const response = await api.post<UserSettings>("/api/settings", {
+    gemini_api_key: geminiApiKey,
+  });
+  return response.data;
 }

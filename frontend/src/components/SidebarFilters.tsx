@@ -5,6 +5,7 @@ import { Check, Filter, Loader2, Power, RefreshCw, RotateCcw, SlidersHorizontal 
 import { useState } from "react";
 import { triggerIndexing } from "../lib/api";
 import { useCandidateStore } from "../stores/useCandidateStore";
+import { SettingsPanel } from "./SettingsPanel";
 
 type IndexState = "idle" | "loading" | { queued: number };
 
@@ -175,6 +176,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
             Restart Backend
           </button>
         )}
+        <SettingsPanel />
       </div>
     </aside>
   );

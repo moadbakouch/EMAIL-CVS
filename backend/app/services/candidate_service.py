@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.api import CandidateExtract
 from app.models.schema import Candidate, Skill, WorkHistory
-from app.services.llm_service import extract_candidate_with_ollama
+from app.services.llm_service import extract_candidate
 from app.services.pdf_service import RejectedDocument, assert_cv_like_pdf, extract_full_text
 from app.services.vector_service import upsert_candidate_vector
 
@@ -91,7 +91,7 @@ def process_resume_file(db: Session, file_path: Path) -> Candidate | None:
     try:
         assert_cv_like_pdf(file_path)
         resume_text = extract_full_text(file_path)
-        extract = extract_candidate_with_ollama(resume_text)
+        extract = extract_candidate(resume_text)
         return create_candidate_from_extract(db, extract, file_path)
     except RejectedDocument:
         db.rollback()
