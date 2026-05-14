@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.api import CandidateExtract
@@ -120,16 +120,20 @@ def list_candidates(
 ) -> list[Candidate]:
     statement = candidate_query().order_by(Candidate.parsed_at.desc())
     if min_experience is not None:
-        statement = statement.where(Candidate.years_of_experience >= min_experience)
+        statement = statement.where(
+            or_(Candidate.years_of_experience >= min_experience, Candidate.years_of_experience.is_(None))
+        )
     if max_experience is not None:
-        statement = statement.where(Candidate.years_of_experience <= max_experience)
+        statement = statement.where(
+            or_(Candidate.years_of_experience <= max_experience, Candidate.years_of_experience.is_(None))
+        )
     candidates = list(db.scalars(statement).unique().all())
     if skills:
         requested = {s.lower() for s in skills}
         candidates = [c for c in candidates if requested.issubset({s.name.lower() for s in c.skills})]
     if status:
         status_set = {s.lower() for s in status}
-        candidates = [c for c in candidates if c.status.lower() in status_set]
+        candidates = [c for c in candidates if (c.status or "new").lower() in status_set]
     if tag_ids:
         tag_id_set = set(tag_ids)
         candidates = [c for c in candidates if tag_id_set.issubset({t.id for t in c.tags})]

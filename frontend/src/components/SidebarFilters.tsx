@@ -16,7 +16,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useRef, useState } from "react";
-import { triggerIndexing } from "../lib/api";
+import { restartWorkers, triggerIndexing } from "../lib/api";
 import { useCvUpload } from "../hooks/useCvUpload";
 import { ALL_STATUSES, STATUS_CONFIG } from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
@@ -60,6 +60,10 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
     try {
       const { queued } = await triggerIndexing();
       setIndexState({ queued });
+      if (queued > 0) {
+        void restartWorkers().catch(() => undefined);
+      }
+      void fetchCandidates();
       setTimeout(() => setIndexState("idle"), 3000);
     } catch {
       setIndexState("idle");

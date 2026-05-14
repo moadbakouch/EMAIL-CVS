@@ -94,11 +94,11 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const payload = await fetchCandidates({
-        minExperience: filters.minExperience,
-        maxExperience: filters.maxExperience,
-        skills: filters.selectedSkills,
-        status: filters.selectedStatuses,
-        tagIds: filters.selectedTagIds,
+        minExperience: filters.minExperience > 0 ? filters.minExperience : undefined,
+        maxExperience: filters.maxExperience < 30 ? filters.maxExperience : undefined,
+        skills: filters.selectedSkills.length > 0 ? filters.selectedSkills : undefined,
+        status: filters.selectedStatuses.length > 0 ? filters.selectedStatuses : undefined,
+        tagIds: filters.selectedTagIds.length > 0 ? filters.selectedTagIds : undefined,
         collectionId: filters.collectionId,
       });
       set((state) => ({
