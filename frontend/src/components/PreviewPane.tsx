@@ -20,12 +20,12 @@ function fullName(c: Candidate): string {
 
 function buildSummary(c: Candidate): string {
   const role = c.work_history[0]?.job_title ?? c.seniority_level ?? "Consultant";
-  const years = c.years_of_experience != null ? `${c.years_of_experience} years` : "broad experience";
-  const company = c.work_history[0]?.company_name ? ` at ${c.work_history[0].company_name}` : "";
-  const location = c.location ? ` Based in ${c.location}.` : "";
+  const years = c.years_of_experience != null ? `${c.years_of_experience} ans d'expérience` : "une expérience étendue";
+  const company = c.work_history[0]?.company_name ? ` chez ${c.work_history[0].company_name}` : "";
+  const location = c.location ? ` Basé à ${c.location}.` : "";
   const topSkills = c.skills.slice(0, 4).map((s) => s.name);
-  const skillLine = topSkills.length ? ` Strong in ${topSkills.join(", ")}.` : "";
-  return `${role} with ${years}, most recently${company}.${location}${skillLine}`;
+  const skillLine = topSkills.length ? ` Compétences clés : ${topSkills.join(", ")}.` : "";
+  return `${role} avec ${years}, dernièrement${company}.${location}${skillLine}`;
 }
 
 export function PreviewPane() {
@@ -159,15 +159,15 @@ export function PreviewPane() {
             type="button"
             onClick={() => openProfile()}
             className="flex h-7 items-center gap-1 rounded-xl border border-brand-200 bg-brand-50 px-2 text-xs font-medium text-brand-700 hover:bg-brand-100 transition-colors"
-            title="Open full profile"
+            title="Ouvrir le profil complet"
           >
-            Open <ChevronRight className="h-3 w-3" />
+            Ouvrir <ChevronRight className="h-3 w-3" />
           </button>
           <button
             type="button"
             onClick={deselectCandidate}
             className="grid h-7 w-7 place-items-center text-zinc-500 hover:text-zinc-800"
-            aria-label="Close preview"
+            aria-label="Fermer l'aperçu"
           >
             <X className="h-4 w-4" />
           </button>
@@ -179,7 +179,7 @@ export function PreviewPane() {
         <div className="border-b border-line/50 px-3 py-3 space-y-3">
           {/* Status row */}
           <div className="flex items-center gap-2">
-            <span className="text-xs text-zinc-500 shrink-0">Status</span>
+            <span className="text-xs text-zinc-500 shrink-0">Statut</span>
             <div className="flex flex-wrap gap-1">
               {ALL_STATUSES.map((s) => {
                 const c = STATUS_CONFIG[s];
@@ -251,7 +251,7 @@ export function PreviewPane() {
         {/* AI summary */}
         <div className="border-b border-line/50 px-3 py-3">
           <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-brand-700">
-            <Sparkles className="h-3 w-3" /> AI Summary
+            <Sparkles className="h-3 w-3" /> Résumé IA
           </div>
           <p className="text-xs leading-relaxed text-zinc-700">{summary}</p>
         </div>
@@ -259,7 +259,7 @@ export function PreviewPane() {
         {/* Skills */}
         {candidate.skills.length > 0 && (
           <div className="border-b border-line/50 px-3 py-3">
-            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Skills</div>
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Compétences</div>
             <div className="flex flex-wrap gap-1">
               {candidate.skills.map((s) => (
                 <button
@@ -267,7 +267,7 @@ export function PreviewPane() {
                   type="button"
                   onClick={() => openProfile()}
                   className="border border-brand-100 bg-brand-50 px-2 py-0.5 text-xs text-brand-700 hover:bg-brand-100"
-                  title="Open profile to highlight in CV"
+                  title="Ouvrir le profil pour localiser dans le CV"
                 >
                   {s.name}
                 </button>
@@ -278,7 +278,7 @@ export function PreviewPane() {
 
         {/* Tags */}
         <div className="border-b border-line/50 px-3 py-3">
-          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Tags</div>
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Étiquettes</div>
           <div className="flex flex-wrap gap-1">
             {candidate.tags.map((tag) => (
               <span
@@ -291,7 +291,7 @@ export function PreviewPane() {
                   type="button"
                   onClick={() => void removeTag(candidate.id, tag.id)}
                   className="ml-0.5 opacity-60 hover:opacity-100"
-                  aria-label={`Remove ${tag.name}`}
+                  aria-label={`Retirer ${tag.name}`}
                 >
                   <X className="h-2.5 w-2.5" />
                 </button>
@@ -303,7 +303,7 @@ export function PreviewPane() {
                   type="button"
                   className="flex items-center gap-0.5 rounded-full border border-dashed border-zinc-300 px-2 py-0.5 text-xs text-zinc-500 hover:border-zinc-400 hover:text-zinc-700"
                 >
-                  <Plus className="h-3 w-3" /> Tag
+                  <Plus className="h-3 w-3" /> Étiquette
                 </button>
               </Popover.Trigger>
               <Popover.Content align="start" className="z-30 w-56 rounded-2xl border border-line/60 bg-white/95 backdrop-blur-xl p-3 shadow-float space-y-2">
@@ -323,7 +323,7 @@ export function PreviewPane() {
                   </div>
                 )}
                 <div className="border-t border-line pt-2">
-                  <p className="mb-1 text-xs text-zinc-500">Create new tag</p>
+                  <p className="mb-1 text-xs text-zinc-500">Créer une étiquette</p>
                   <div className="flex flex-wrap gap-1 mb-1.5">
                     {TAG_PALETTE.map((c) => (
                       <button
@@ -340,7 +340,7 @@ export function PreviewPane() {
                       value={newTagName}
                       onChange={(e) => setNewTagName(e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter") void handleAddTag(); }}
-                      placeholder="Tag name"
+                      placeholder="Nom de l'étiquette"
                       className="flex-1 border border-line px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-300"
                     />
                     <button
@@ -348,7 +348,7 @@ export function PreviewPane() {
                       onClick={() => void handleAddTag()}
                       className="border border-line px-2 py-1 text-xs hover:bg-zinc-50"
                     >
-                      Add
+                      Ajouter
                     </button>
                   </div>
                 </div>
@@ -368,7 +368,7 @@ export function PreviewPane() {
                   type="button"
                   onClick={() => void removeFromCollection(candidate.id, col.id)}
                   className="opacity-50 hover:opacity-100"
-                  aria-label={`Remove from ${col.name}`}
+                  aria-label={`Retirer de ${col.name}`}
                 >
                   <X className="h-2.5 w-2.5" />
                 </button>
@@ -399,13 +399,13 @@ export function PreviewPane() {
                   </div>
                 )}
                 <div className={availableCollections.length > 0 ? "border-t border-line pt-2" : ""}>
-                  <p className="mb-1 text-xs text-zinc-500">New collection</p>
+                  <p className="mb-1 text-xs text-zinc-500">Nouvelle collection</p>
                   <div className="flex gap-1">
                     <input
                       value={newColName}
                       onChange={(e) => setNewColName(e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter") void handleAddCollection(); }}
-                      placeholder="Collection name"
+                      placeholder="Nom de la collection"
                       className="flex-1 border border-line px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-300"
                     />
                     <button
@@ -413,7 +413,7 @@ export function PreviewPane() {
                       onClick={() => void handleAddCollection()}
                       className="border border-line px-2 py-1 text-xs hover:bg-zinc-50"
                     >
-                      Add
+                      Ajouter
                     </button>
                   </div>
                 </div>
@@ -433,7 +433,7 @@ export function PreviewPane() {
               value={noteInput}
               onChange={(e) => setNoteInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void handleAddNote(); } }}
-              placeholder="Add a note… (Enter to save)"
+              placeholder="Ajouter une note… (Entrée pour sauvegarder)"
               className="flex-1 rounded-lg border border-line/60 bg-white/60 px-2 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-brand-300"
             />
             <button
@@ -468,21 +468,21 @@ export function PreviewPane() {
         {candidate.document_path && (
           <div className="px-3 py-3">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">CV Preview</span>
+              <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Aperçu du CV</span>
               <button
                 type="button"
                 onClick={() => openProfile()}
                 className="text-xs text-brand-700 hover:underline"
               >
-                View full →
+                Voir complet →
               </button>
             </div>
             <div className="overflow-hidden border border-line bg-zinc-50">
               <Document
                 file={documentUrl(candidate.document_path)}
                 onLoadSuccess={({ numPages: n }) => setNumPages(n)}
-                loading={<div className="p-3 text-xs text-zinc-500">Loading…</div>}
-                error={<div className="p-3 text-xs text-zinc-400">PDF unavailable</div>}
+                loading={<div className="p-3 text-xs text-zinc-500">Chargement…</div>}
+                error={<div className="p-3 text-xs text-zinc-400">PDF indisponible</div>}
                 className="space-y-2 p-2"
               >
                 {Array.from({ length: Math.min(numPages, 2) }, (_, i) => (

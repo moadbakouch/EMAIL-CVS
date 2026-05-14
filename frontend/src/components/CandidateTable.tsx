@@ -171,7 +171,7 @@ export function CandidateTable() {
     () => [
       {
         id: "name",
-        header: "Name",
+        header: "Nom",
         accessorFn: fullName,
         cell: ({ row }) => {
           const c = row.original;
@@ -185,7 +185,7 @@ export function CandidateTable() {
       },
       {
         id: "status",
-        header: "Status",
+        header: "Statut",
         accessorFn: (c) => c.status,
         cell: ({ row }) => {
           const cfg = STATUS_CONFIG[row.original.status] ?? STATUS_CONFIG.new;
@@ -199,7 +199,7 @@ export function CandidateTable() {
       },
       {
         id: "title",
-        header: "Title",
+        header: "Poste",
         accessorFn: latestTitle,
         cell: ({ row }) => <span className="truncate text-sm">{latestTitle(row.original)}</span>,
       },
@@ -208,7 +208,7 @@ export function CandidateTable() {
         header: "Exp",
         accessorFn: (c) => c.years_of_experience ?? 0,
         cell: ({ row }) => (
-          <span className="font-medium">{row.original.years_of_experience ?? "—"} yrs</span>
+          <span className="font-medium">{row.original.years_of_experience ?? "—"} ans</span>
         ),
       },
       {
@@ -296,7 +296,7 @@ export function CandidateTable() {
           <input
             ref={searchInputRef}
             type="search"
-            placeholder="Search… (press /)"
+            placeholder="Rechercher… (appuyez /)"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="h-8 w-full rounded-xl border border-line/60 bg-white/60 pl-8 pr-3 text-sm placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:bg-white/90 transition-all"

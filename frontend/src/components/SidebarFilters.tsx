@@ -81,8 +81,8 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
           type="button"
           onClick={resetFilters}
           className="grid h-8 w-8 place-items-center rounded-xl border border-line text-zinc-600 hover:bg-black/5 transition-colors"
-          title="Reset all filters"
-          aria-label="Reset filters"
+          title="Réinitialiser les filtres"
+          aria-label="Réinitialiser les filtres"
         >
           <RotateCcw className="h-4 w-4" />
         </button>
@@ -92,7 +92,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
         {/* Experience range */}
         <section>
           <div className="mb-3 flex items-center justify-between">
-            <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Experience</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Expérience</label>
             <span className="text-xs font-medium text-ink">
               {filters.minExperience}–{filters.maxExperience} yrs
             </span>
@@ -114,7 +114,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
 
         {/* Status filter */}
         <section>
-          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Status</div>
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Statut</div>
           <div className="space-y-1">
             {ALL_STATUSES.map((s) => {
               const cfg = STATUS_CONFIG[s];
@@ -139,7 +139,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
         {/* Skills filter */}
         <section>
           <div className="mb-2 flex items-center justify-between">
-            <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Skills</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Compétences</label>
             {filters.selectedSkills.length > 0 && (
               <span className="text-xs font-medium text-brand-700">{filters.selectedSkills.length}</span>
             )}
@@ -151,14 +151,14 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
                 className="flex h-9 w-full items-center justify-between rounded-xl border border-line bg-white/60 px-3 text-left text-sm hover:bg-white/80 transition-colors"
               >
                 <span className="truncate text-zinc-600">
-                  {filters.selectedSkills.length > 0 ? filters.selectedSkills.join(", ") : "Any skill"}
+                  {filters.selectedSkills.length > 0 ? filters.selectedSkills.join(", ") : "Toutes"}
                 </span>
                 <SlidersHorizontal className="h-4 w-4 shrink-0 text-zinc-400" />
               </button>
             </Popover.Trigger>
             <Popover.Content align="start" className="z-20 max-h-60 w-56 overflow-y-auto rounded-2xl border border-line/60 bg-white/95 backdrop-blur-xl p-2 shadow-float">
               {skills.length === 0 ? (
-                <div className="px-2 py-2 text-sm text-zinc-500">No skills indexed</div>
+                <div className="px-2 py-2 text-sm text-zinc-500">Aucune compétence indexée</div>
               ) : (
                 skills.map((skill) => {
                   const checked = filters.selectedSkills.includes(skill);
@@ -184,7 +184,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
         {allTags.length > 0 && (
           <section>
             <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-              <TagIcon className="h-3 w-3" /> Tags
+              <TagIcon className="h-3 w-3" /> Étiquettes
               {filters.selectedTagIds.length > 0 && (
                 <span className="ml-auto text-brand-700">{filters.selectedTagIds.length}</span>
               )}
@@ -209,7 +209,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
                       type="button"
                       onClick={() => void deleteTag(tag.id)}
                       className="opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-red-500 p-0.5"
-                      title="Delete tag"
+                      title="Supprimer l'étiquette"
                     >
                       <Trash2 className="h-2.5 w-2.5" />
                     </button>
@@ -233,7 +233,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
                 filters.collectionId === null ? "bg-brand-50 text-brand-700 font-medium" : "text-zinc-600 hover:bg-zinc-50"
               }`}
             >
-              All candidates
+              Tous les candidats
             </button>
             {allCollections.map((col) => (
               <div key={col.id} className="group flex items-center">
@@ -250,7 +250,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
                   type="button"
                   onClick={() => void deleteCollection(col.id)}
                   className="mr-1 rounded p-1 text-zinc-300 opacity-0 group-hover:opacity-100 hover:text-red-500"
-                  title="Delete collection"
+                  title="Supprimer la collection"
                 >
                   <Trash2 className="h-3 w-3" />
                 </button>
@@ -278,15 +278,15 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
           className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-brand-700 bg-brand-700 text-sm font-medium text-white hover:bg-brand-800 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
         >
           {uploadState.kind === "uploading" ? (
-            <><Loader2 className="h-4 w-4 animate-spin" /> Uploading {uploadState.total}…</>
+            <><Loader2 className="h-4 w-4 animate-spin" /> Téléchargement {uploadState.total}…</>
           ) : (
-            <><Upload className="h-4 w-4" /> Add CVs</>
+            <><Upload className="h-4 w-4" /> Ajouter des CVs</>
           )}
         </button>
         {uploadState.kind === "done" && (
           <p className="text-center text-xs text-zinc-500">
-            {uploadState.saved > 0 ? `${uploadState.saved} CV${uploadState.saved === 1 ? "" : "s"} added` : "No PDFs uploaded"}
-            {uploadState.skipped > 0 && ` · ${uploadState.skipped} skipped`}
+            {uploadState.saved > 0 ? `${uploadState.saved} CV${uploadState.saved === 1 ? "" : "s"} ajouté${uploadState.saved === 1 ? "" : "s"}` : "Aucun PDF téléchargé"}
+            {uploadState.skipped > 0 && ` · ${uploadState.skipped} ignoré${uploadState.skipped === 1 ? "" : "s"}`}
           </p>
         )}
         {uploadState.kind === "error" && (
@@ -299,14 +299,14 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
           className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-line text-sm font-medium text-zinc-700 hover:bg-black/5 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
         >
           {indexState === "loading" ? (
-            <><Loader2 className="h-4 w-4 animate-spin" /> Scanning…</>
+            <><Loader2 className="h-4 w-4 animate-spin" /> Scan en cours…</>
           ) : (
-            <><RefreshCw className="h-4 w-4" /> Scan folder</>
+            <><RefreshCw className="h-4 w-4" /> Scanner le dossier</>
           )}
         </button>
         {typeof indexState === "object" && (
           <p className="text-center text-xs text-zinc-500">
-            {indexState.queued === 0 ? "All CVs already indexed" : `${indexState.queued} CV${indexState.queued === 1 ? "" : "s"} queued`}
+            {indexState.queued === 0 ? "Tous les CVs déjà indexés" : `${indexState.queued} CV${indexState.queued === 1 ? "" : "s"} en file d'attente`}
           </p>
         )}
         {onRestartBackend && (
@@ -315,7 +315,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
             onClick={onRestartBackend}
             className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-line text-sm font-medium text-zinc-600 hover:bg-black/5 transition-colors"
           >
-            <Power className="h-4 w-4" /> Restart Backend
+            <Power className="h-4 w-4" /> Redémarrer le backend
           </button>
         )}
         <SettingsPanel />
@@ -345,7 +345,7 @@ function NewCollectionRow() {
           onChange={(e) => setName(e.target.value)}
           onBlur={() => void submit()}
           onKeyDown={(e) => { if (e.key === "Enter") void submit(); if (e.key === "Escape") setAdding(false); }}
-          placeholder="Collection name"
+          placeholder="Nom de la collection"
           className="flex-1 border border-line px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-300"
         />
       </div>
@@ -358,7 +358,7 @@ function NewCollectionRow() {
       onClick={() => setAdding(true)}
       className="flex w-full items-center gap-1 rounded px-2 py-1.5 text-xs text-zinc-400 hover:text-zinc-700"
     >
-      <Plus className="h-3 w-3" /> New collection
+      <Plus className="h-3 w-3" /> Nouvelle collection
     </button>
   );
 }

@@ -39,12 +39,12 @@ function escapeRegex(s: string): string {
 
 function buildSummary(c: Candidate): string {
   const role = c.work_history[0]?.job_title ?? c.seniority_level ?? "Consultant";
-  const years = c.years_of_experience != null ? `${c.years_of_experience} years of experience` : "broad experience";
-  const company = c.work_history[0]?.company_name ? ` at ${c.work_history[0].company_name}` : "";
-  const location = c.location ? ` Based in ${c.location}.` : "";
+  const years = c.years_of_experience != null ? `${c.years_of_experience} ans d'expérience` : "une expérience étendue";
+  const company = c.work_history[0]?.company_name ? ` chez ${c.work_history[0].company_name}` : "";
+  const location = c.location ? ` Basé à ${c.location}.` : "";
   const topSkills = c.skills.slice(0, 4).map((s) => s.name);
-  const skillLine = topSkills.length ? ` Strong in ${topSkills.join(", ")}.` : "";
-  return `${role} with ${years}, most recently${company}.${location}${skillLine}`;
+  const skillLine = topSkills.length ? ` Compétences clés : ${topSkills.join(", ")}.` : "";
+  return `${role} avec ${years}, dernièrement${company}.${location}${skillLine}`;
 }
 
 export function ConsultantProfile() {
@@ -65,15 +65,24 @@ export function ConsultantProfile() {
     if (pdfContainerRef.current) pdfContainerRef.current.scrollTop = 0;
   }, [selectedCandidateId]);
 
-  // After render, scroll to the first highlighted mark in the PDF
+  // Scroll to the first highlighted mark as soon as react-pdf inserts it into the DOM
   useEffect(() => {
     if (!highlightTerm || !pdfContainerRef.current) return;
-    const id = window.setTimeout(() => {
-      const mark = pdfContainerRef.current?.querySelector<HTMLElement>("mark[data-cv-hit]");
-      if (mark) mark.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 250);
-    return () => window.clearTimeout(id);
-  }, [highlightTerm, numPages]);
+    const container = pdfContainerRef.current;
+
+    function tryScroll() {
+      const mark = container.querySelector<HTMLElement>("mark[data-cv-hit]");
+      if (mark) { mark.scrollIntoView({ behavior: "smooth", block: "center" }); return true; }
+      return false;
+    }
+
+    if (tryScroll()) return;
+
+    const observer = new MutationObserver(() => { if (tryScroll()) observer.disconnect(); });
+    observer.observe(container, { childList: true, subtree: true });
+    const timeout = window.setTimeout(() => observer.disconnect(), 5000);
+    return () => { observer.disconnect(); window.clearTimeout(timeout); };
+  }, [highlightTerm]);
 
   const textRenderer = useMemo(() => {
     if (!highlightTerm) return undefined;
@@ -86,13 +95,13 @@ export function ConsultantProfile() {
     return (
       <div className="grid h-full place-items-center bg-white text-sm text-zinc-500">
         <div className="flex flex-col items-center gap-3">
-          <span>No candidate selected.</span>
+          <span>Aucun candidat sélectionné.</span>
           <button
             type="button"
             onClick={closeProfile}
             className="border border-line px-3 py-1.5 text-sm hover:bg-zinc-50"
           >
-            Back to list
+            Retour à la liste
           </button>
         </div>
       </div>
@@ -110,8 +119,8 @@ export function ConsultantProfile() {
             type="button"
             onClick={closeProfile}
             className="grid h-8 w-8 place-items-center rounded-xl border border-line/60 text-zinc-700 hover:bg-black/5 transition-colors"
-            aria-label="Back to list"
-            title="Back to list"
+            aria-label="Retour à la liste"
+            title="Retour à la liste"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
@@ -132,10 +141,10 @@ export function ConsultantProfile() {
               closeProfile();
             }}
             className="flex h-8 items-center gap-2 rounded-xl border border-line/60 px-3 text-sm text-zinc-700 hover:bg-black/5 transition-colors"
-            title="Find similar candidates, returns to list"
+            title="Trouver des profils similaires"
           >
             <GitCompareArrows className="h-4 w-4" />
-            Find similar
+            Profils similaires
           </button>
         </div>
       </header>
@@ -143,8 +152,8 @@ export function ConsultantProfile() {
       {/* Tabs */}
       <nav className="flex shrink-0 items-center gap-1 border-b border-line/60 bg-white/30 px-4">
         {[
-          { id: "overview" as const, label: "Overview" },
-          { id: "history" as const, label: "Work History" },
+          { id: "overview" as const, label: "Aperçu" },
+          { id: "history" as const, label: "Parcours" },
         ].map((t) => (
           <button
             key={t.id}
@@ -181,13 +190,13 @@ export function ConsultantProfile() {
           {highlightTerm && (
             <div className="flex shrink-0 items-center justify-between border-b border-line bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
               <span>
-                Highlighting <span className="font-mono font-semibold">{highlightTerm}</span> in CV
+                Mise en évidence de <span className="font-mono font-semibold">{highlightTerm}</span> dans le CV
               </span>
               <button
                 type="button"
                 onClick={() => setHighlightTerm(null)}
                 className="grid h-5 w-5 place-items-center text-amber-700 hover:text-amber-900"
-                aria-label="Clear highlight"
+                aria-label="Effacer la mise en évidence"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -197,8 +206,8 @@ export function ConsultantProfile() {
             <Document
               file={documentUrl(candidate.document_path)}
               onLoadSuccess={({ numPages: n }) => setNumPages(n)}
-              loading={<div className="p-4 text-sm text-zinc-500">Loading PDF…</div>}
-              error={<div className="p-4 text-sm text-signal-red">PDF unavailable</div>}
+              loading={<div className="p-4 text-sm text-zinc-500">Chargement du PDF…</div>}
+              error={<div className="p-4 text-sm text-signal-red">PDF indisponible</div>}
               className="space-y-3"
             >
               {Array.from({ length: numPages }, (_, i) => (
@@ -236,7 +245,7 @@ function OverviewPane({
       <div className="border border-brand-100 bg-brand-50/50 p-4">
         <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-700">
           <Sparkles className="h-3.5 w-3.5" />
-          AI Executive Summary
+          Résumé IA
         </div>
         <p className="text-sm leading-relaxed text-zinc-800">{summary}</p>
       </div>
@@ -255,11 +264,11 @@ function OverviewPane({
       {/* Skills */}
       <div>
         <div className="mb-2 flex items-baseline justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Skills</h3>
-          <span className="text-[11px] text-zinc-400">Click a tag to find it in the CV</span>
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Compétences</h3>
+          <span className="text-[11px] text-zinc-400">Cliquer pour localiser dans le CV</span>
         </div>
         {candidate.skills.length === 0 ? (
-          <p className="text-sm text-zinc-500">No skills extracted.</p>
+          <p className="text-sm text-zinc-500">Aucune compétence extraite.</p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {candidate.skills.map((s) => {
@@ -286,10 +295,10 @@ function OverviewPane({
       {/* Current role */}
       {candidate.work_history[0] && (
         <div>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Current Role</h3>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Poste actuel</h3>
           <div className="border-l-2 border-brand-200 pl-3">
-            <div className="text-sm font-medium">{candidate.work_history[0].job_title ?? "Untitled role"}</div>
-            <div className="text-sm text-zinc-600">{candidate.work_history[0].company_name ?? "Unknown company"}</div>
+            <div className="text-sm font-medium">{candidate.work_history[0].job_title ?? "Poste non renseigné"}</div>
+            <div className="text-sm text-zinc-600">{candidate.work_history[0].company_name ?? "Entreprise inconnue"}</div>
             <div className="text-xs text-zinc-500">
               {formatDate(candidate.work_history[0].start_date)} – {formatDate(candidate.work_history[0].end_date)}
             </div>
@@ -302,12 +311,12 @@ function OverviewPane({
 
 function HistoryPane({ candidate }: { candidate: Candidate }) {
   if (candidate.work_history.length === 0) {
-    return <div className="p-6 text-sm text-zinc-500">No work history extracted.</div>;
+    return <div className="p-6 text-sm text-zinc-500">Aucun historique professionnel extrait.</div>;
   }
   return (
     <div className="p-6">
       <h3 className="mb-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-        Work History · {candidate.work_history.length} role{candidate.work_history.length === 1 ? "" : "s"}
+        Parcours · {candidate.work_history.length} poste{candidate.work_history.length === 1 ? "" : "s"}
       </h3>
       <ol className="relative space-y-5 border-l-2 border-line pl-5">
         {candidate.work_history.map((item) => (
@@ -315,8 +324,8 @@ function HistoryPane({ candidate }: { candidate: Candidate }) {
             <span className="absolute -left-[26px] top-1.5 grid h-3 w-3 place-items-center rounded-full border-2 border-brand-200 bg-white">
               <span className="h-1.5 w-1.5 rounded-full bg-brand-600" />
             </span>
-            <div className="text-sm font-medium">{item.job_title ?? "Untitled role"}</div>
-            <div className="text-sm text-zinc-600">{item.company_name ?? "Unknown company"}</div>
+            <div className="text-sm font-medium">{item.job_title ?? "Poste non renseigné"}</div>
+            <div className="text-sm text-zinc-600">{item.company_name ?? "Entreprise inconnue"}</div>
             <div className="text-xs text-zinc-500">
               {formatDate(item.start_date)} – {formatDate(item.end_date)}
             </div>
