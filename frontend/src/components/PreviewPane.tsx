@@ -1,11 +1,11 @@
 import * as Popover from "@radix-ui/react-popover";
-import { Briefcase, ChevronRight, Mail, MapPin, Phone, Plus, Sparkles, X } from "lucide-react";
+import { Briefcase, ChevronRight, Mail, MapPin, MessageSquare, Phone, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
-import { documentUrl } from "../lib/api";
-import { ALL_STATUSES, STATUS_CONFIG, TAG_PALETTE, type Candidate } from "../lib/types";
+import { createNote, deleteNote, documentUrl, fetchNotes } from "../lib/api";
+import { ALL_STATUSES, STATUS_CONFIG, TAG_PALETTE, type Candidate, type CandidateNote } from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
@@ -50,12 +50,31 @@ export function PreviewPane() {
   const [newColName, setNewColName] = useState("");
   const [editingField, setEditingField] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
+  const [notes, setNotes] = useState<CandidateNote[]>([]);
+  const [noteInput, setNoteInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setNumPages(0);
+    setNotes([]);
+    setNoteInput("");
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    if (!selectedCandidateId) return;
+    void fetchNotes(selectedCandidateId).then(setNotes);
   }, [selectedCandidateId]);
+
+  async function handleAddNote() {
+    if (!candidate || !noteInput.trim()) return;
+    const note = await createNote(candidate.id, noteInput.trim());
+    setNotes((prev) => [note, ...prev]);
+    setNoteInput("");
+  }
+
+  async function handleDeleteNote(noteId: string) {
+    if (!candidate) return;
+    await deleteNote(candidate.id, noteId);
+    setNotes((prev) => prev.filter((n) => n.id !== noteId));
+  }
 
   async function handleStatusChange(status: string) {
     if (!candidate) return;
@@ -108,7 +127,7 @@ export function PreviewPane() {
   const availableCollections = allCollections.filter((c) => !attachedCollectionIds.has(c.id));
 
   return (
-    <aside className="flex w-full shrink-0 min-h-0 flex-col">
+    <aside className="flex h-full w-full min-h-0 flex-col">
       {/* Header */}
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-line/60 px-3 gap-2">
         <div className="min-w-0 flex-1">
@@ -401,6 +420,48 @@ export function PreviewPane() {
               </Popover.Content>
             </Popover.Root>
           </div>
+        </div>
+
+        {/* Notes */}
+        <div className="border-b border-line/50 px-3 py-3">
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+            <MessageSquare className="h-3 w-3" /> Notes
+            {notes.length > 0 && <span className="ml-auto text-zinc-400">{notes.length}</span>}
+          </div>
+          <div className="flex gap-1 mb-2">
+            <input
+              value={noteInput}
+              onChange={(e) => setNoteInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void handleAddNote(); } }}
+              placeholder="Add a note… (Enter to save)"
+              className="flex-1 rounded-lg border border-line/60 bg-white/60 px-2 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-brand-300"
+            />
+            <button
+              type="button"
+              onClick={() => void handleAddNote()}
+              disabled={!noteInput.trim()}
+              className="grid h-7 w-7 place-items-center rounded-lg border border-line text-zinc-500 hover:bg-zinc-50 disabled:opacity-40"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {notes.length > 0 && (
+            <div className="space-y-1.5">
+              {notes.map((note) => (
+                <div key={note.id} className="group flex items-start gap-1.5 rounded-lg bg-zinc-50 px-2 py-1.5">
+                  <p className="flex-1 text-xs leading-relaxed text-zinc-700 whitespace-pre-wrap break-words">{note.content}</p>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteNote(note.id)}
+                    className="mt-0.5 shrink-0 opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-signal-red transition-opacity"
+                    aria-label="Delete note"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Mini PDF preview */}

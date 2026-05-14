@@ -29,8 +29,8 @@ function fullName(c: Candidate): string {
 }
 
 function formatDate(value: string | null): string {
-  if (!value) return "Present";
-  return new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" }).format(new Date(value));
+  if (!value) return "Présent";
+  return new Intl.DateTimeFormat("fr-FR", { month: "short", year: "numeric" }).format(new Date(value));
 }
 
 function escapeRegex(s: string): string {

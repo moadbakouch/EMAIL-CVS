@@ -74,6 +74,7 @@ export function CandidateTable() {
   const deselectCandidate = useCandidateStore((s) => s.deselectCandidate);
   const openProfile = useCandidateStore((s) => s.openProfile);
   const deleteCandidate = useCandidateStore((s) => s.deleteCandidate);
+  const patchCandidate = useCandidateStore((s) => s.patchCandidate);
   const exportCurrent = useCandidateStore((s) => s.exportCurrent);
 
   const [sorting, setSorting] = useState<SortingState>(() => {
@@ -256,12 +257,13 @@ export function CandidateTable() {
           <RowMenu
             candidate={row.original}
             onOpen={() => { selectCandidate(row.original.id); openProfile(); }}
-            onDelete={() => void deleteCandidate(row.original.id)}
+            onArchive={() => void patchCandidate(row.original.id, { status: "archived" })}
+            onDeletePermanent={() => void deleteCandidate(row.original.id)}
           />
         ),
       },
     ],
-    [selectCandidate, openProfile, deleteCandidate],
+    [selectCandidate, openProfile, patchCandidate, deleteCandidate],
   );
 
   const visibleColumns = columns.filter((col) => {
@@ -281,7 +283,7 @@ export function CandidateTable() {
 
   return (
     <section
-      className="relative flex min-h-0 flex-col"
+      className="relative flex h-full min-h-0 flex-col"
       onDragEnter={(e) => { if (dragHasFiles(e)) { e.preventDefault(); setIsDragOver(true); } }}
       onDragOver={(e) => { if (dragHasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setIsDragOver(false); }}
@@ -442,12 +444,20 @@ export function CandidateTable() {
 function RowMenu({
   candidate,
   onOpen,
-  onDelete,
+  onArchive,
+  onDeletePermanent,
 }: {
   candidate: Candidate;
   onOpen: () => void;
-  onDelete: () => void;
+  onArchive: () => void;
+  onDeletePermanent: () => void;
 }) {
+  function confirmDelete() {
+    if (window.confirm(`Permanently delete ${[candidate.first_name, candidate.last_name].filter(Boolean).join(" ") || "this candidate"}? This cannot be undone.`)) {
+      onDeletePermanent();
+    }
+  }
+
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
@@ -464,7 +474,7 @@ function RowMenu({
         <DropdownMenu.Content
           align="end"
           sideOffset={4}
-          className="z-50 w-44 rounded-2xl border border-line/60 bg-white/95 backdrop-blur-xl py-1.5 shadow-float"
+          className="z-50 w-48 rounded-2xl border border-line/60 bg-white/95 backdrop-blur-xl py-1.5 shadow-float"
           onClick={(e) => e.stopPropagation()}
         >
           <DropdownMenu.Item
@@ -497,11 +507,18 @@ function RowMenu({
           </DropdownMenu.Item>
           <DropdownMenu.Separator className="my-1 border-t border-line" />
           <DropdownMenu.Item
-            onSelect={onDelete}
+            onSelect={onArchive}
+            className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-50 focus:outline-none"
+          >
+            <Trash2 className="h-3.5 w-3.5 text-zinc-400" />
+            Move to bin
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            onSelect={confirmDelete}
             className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm text-signal-red hover:bg-red-50 focus:outline-none"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            Delete candidate
+            Delete permanently
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

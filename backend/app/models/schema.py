@@ -125,6 +125,15 @@ class Collection(Base):
     )
 
 
+class CandidateNote(Base):
+    __tablename__ = "candidate_notes"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=uuid_string)
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"), nullable=False, index=True)
+    content: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class IngestedFile(Base):
     """Tracks every PDF path that has been run through the ingestion pipeline."""
 

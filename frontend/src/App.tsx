@@ -7,9 +7,31 @@ import { ConsultantProfile } from "./components/ConsultantProfile";
 import { HealthOverlay } from "./components/HealthOverlay";
 import { PreviewPane } from "./components/PreviewPane";
 import { SidebarFilters } from "./components/SidebarFilters";
-import { fetchHealth, fetchStatus } from "./lib/api";
+import { fetchHealth, fetchSettings, fetchStatus } from "./lib/api";
 import type { HealthResponse } from "./lib/types";
 import { useCandidateStore } from "./stores/useCandidateStore";
+
+function clamp(val: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, val));
+}
+
+function DragHandle({ onDrag }: { onDrag: (dx: number) => void }) {
+  return (
+    <div
+      className="group flex w-3 shrink-0 cursor-ew-resize items-center justify-center"
+      onMouseDown={(e) => {
+        e.preventDefault();
+        let lastX = e.clientX;
+        const onMove = (ev: MouseEvent) => { const dx = ev.clientX - lastX; lastX = ev.clientX; onDrag(dx); };
+        const onUp = () => { document.removeEventListener("mousemove", onMove); document.removeEventListener("mouseup", onUp); };
+        document.addEventListener("mousemove", onMove);
+        document.addEventListener("mouseup", onUp);
+      }}
+    >
+      <div className="h-16 w-0.5 rounded-full bg-zinc-300/60 group-hover:bg-brand-400/70 transition-colors" />
+    </div>
+  );
+}
 
 declare global {
   interface Window {
@@ -36,7 +58,7 @@ function IndexingBanner({ pending, totalFiles }: { pending: number; totalFiles: 
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-          <span className="font-medium">Indexing CVs with AI</span>
+          <span className="font-medium">Indexation des CVs par IA</span>
           <span className="text-blue-600">{processed}&nbsp;/&nbsp;{totalFiles}</span>
         </div>
         <span className="tabular-nums text-blue-600">{pct}%</span>
@@ -61,6 +83,8 @@ export default function App() {
   const [backendReachable, setBackendReachable] = useState(false);
   const [procStatus, setProcStatus] = useState<{ pending: number; totalFiles: number }>({ pending: 0, totalFiles: 0 });
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(240);
+  const [previewWidth, setPreviewWidth] = useState(360);
   const sidecarRef = useRef<Child | null>(null);
 
   async function restartBackend() {
@@ -117,6 +141,10 @@ export default function App() {
       void fetchCandidates();
       void fetchTags();
       void fetchCollections();
+      void fetchSettings().then((s) => {
+        const sizeMap: Record<string, string> = { small: "14px", medium: "16px", large: "18px" };
+        document.documentElement.style.setProperty("--app-font-size", sizeMap[s.font_size] ?? "16px");
+      });
     }
   }, [backendReachable, fetchCandidates, fetchTags, fetchCollections, filters.maxExperience, filters.minExperience, filters.selectedSkills, filters.selectedStatuses, filters.selectedTagIds, filters.collectionId]);
 
@@ -163,7 +191,7 @@ export default function App() {
       {health && !health.ollama && (
         <div className="flex shrink-0 items-center gap-2 mx-2 mt-2 rounded-xl border border-amber-200/60 bg-amber-50/90 px-4 py-2 text-sm text-amber-800 shadow-pane">
           <AlertTriangle className="h-4 w-4 shrink-0" />
-          Ollama offline — new CVs won&apos;t be extracted until Ollama is running.
+          Ollama hors ligne — les nouveaux CVs ne seront pas traités avant le redémarrage d&apos;Ollama.
         </div>
       )}
       {procStatus.pending > 0 && (
@@ -179,26 +207,28 @@ export default function App() {
           </div>
         </main>
       ) : (
-        <main className="min-h-0 flex-1 overflow-hidden">
+        <main className="min-h-0 flex-1 overflow-hidden flex items-stretch p-2">
           <div
-            className={`grid h-full min-h-0 gap-2 p-2 ${
-              selectedCandidateId
-                ? "grid-cols-[240px_1fr_360px]"
-                : "grid-cols-[240px_1fr]"
-            }`}
+            style={{ width: sidebarWidth, minWidth: sidebarWidth }}
+            className="min-h-0 rounded-2xl overflow-hidden shadow-panel glass shrink-0"
           >
-            <div className="min-h-0 rounded-2xl overflow-hidden shadow-panel glass">
-              <SidebarFilters onRestartBackend={window.__TAURI__ ? () => void restartBackend() : undefined} />
-            </div>
-            <div className="min-h-0 rounded-2xl overflow-hidden shadow-panel glass-light">
-              <CandidateTable />
-            </div>
-            {selectedCandidateId && (
-              <div className="min-h-0 rounded-2xl overflow-hidden shadow-panel glass-light">
+            <SidebarFilters onRestartBackend={window.__TAURI__ ? () => void restartBackend() : undefined} />
+          </div>
+          <DragHandle onDrag={(dx) => setSidebarWidth((w) => clamp(w + dx, 160, 420))} />
+          <div className="min-h-0 flex-1 rounded-2xl overflow-hidden shadow-panel glass-light min-w-0">
+            <CandidateTable />
+          </div>
+          {selectedCandidateId && (
+            <>
+              <DragHandle onDrag={(dx) => setPreviewWidth((w) => clamp(w - dx, 240, 560))} />
+              <div
+                style={{ width: previewWidth, minWidth: previewWidth }}
+                className="min-h-0 rounded-2xl overflow-hidden shadow-panel glass-light shrink-0"
+              >
                 <PreviewPane />
               </div>
-            )}
-          </div>
+            </>
+          )}
         </main>
       )}
 

@@ -1,13 +1,20 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { Check, Mail, Settings, X } from "lucide-react";
+import { Check, Mail, Settings, Type, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { disconnectGmail, fetchSettings, saveSettings, startGmailAuth } from "../lib/api";
 import type { UserSettings } from "../lib/types";
+
+const FONT_SIZE_MAP: Record<string, string> = { small: "14px", medium: "16px", large: "18px" };
+
+function applyFontSize(size: string) {
+  document.documentElement.style.setProperty("--app-font-size", FONT_SIZE_MAP[size] ?? "16px");
+}
 
 export function SettingsPanel() {
   const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [keyInput, setKeyInput] = useState("");
+  const [fontSize, setFontSize] = useState<"small" | "medium" | "large">("medium");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [gmailConnecting, setGmailConnecting] = useState(false);
@@ -18,6 +25,8 @@ export function SettingsPanel() {
     void fetchSettings().then((s) => {
       setSettings(s);
       setKeyInput("");
+      setFontSize(s.font_size ?? "medium");
+      applyFontSize(s.font_size ?? "medium");
     });
     return () => {
       if (gmailPollRef.current) clearInterval(gmailPollRef.current);
@@ -27,9 +36,10 @@ export function SettingsPanel() {
   async function handleSave() {
     setSaving(true);
     try {
-      const updated = await saveSettings(keyInput.trim() || null);
+      const updated = await saveSettings(keyInput.trim() || null, fontSize);
       setSettings(updated);
       setKeyInput("");
+      applyFontSize(fontSize);
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } finally {
@@ -127,8 +137,32 @@ export function SettingsPanel() {
             </p>
           </div>
 
+          {/* Font size section */}
+          <div className="mt-5 space-y-2 border-t border-line pt-5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500 flex items-center gap-1.5">
+              <Type className="h-3.5 w-3.5" /> Text Size
+            </label>
+            <div className="flex gap-1">
+              {(["small", "medium", "large"] as const).map((size) => (
+                <button
+                  key={size}
+                  type="button"
+                  onClick={() => setFontSize(size)}
+                  className={`flex-1 rounded-xl border py-1.5 text-sm transition-colors capitalize ${
+                    fontSize === size
+                      ? "border-brand-700 bg-brand-50 text-brand-700 font-medium"
+                      : "border-line text-zinc-600 hover:bg-zinc-50"
+                  }`}
+                  style={{ fontSize: size === "small" ? "12px" : size === "large" ? "15px" : "13px" }}
+                >
+                  {size === "small" ? "Small" : size === "medium" ? "Medium" : "Large"}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Gmail section */}
-          <div className="mt-6 space-y-2 border-t border-line pt-5">
+          <div className="mt-5 space-y-2 border-t border-line pt-5">
             <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
               Email Source
             </label>
@@ -168,7 +202,7 @@ export function SettingsPanel() {
             {settings?.gemini_api_key && (
               <button
                 type="button"
-                onClick={() => { setKeyInput(""); void saveSettings(null).then(setSettings); }}
+                onClick={() => { setKeyInput(""); void saveSettings(null, fontSize).then((s) => { setSettings(s); applyFontSize(fontSize); }); }}
                 className="text-xs text-zinc-500 hover:text-signal-red"
               >
                 Remove key (switch to Ollama)
@@ -183,7 +217,7 @@ export function SettingsPanel() {
               <button
                 type="button"
                 onClick={() => void handleSave()}
-                disabled={saving || !keyInput.trim()}
+                disabled={saving || (!keyInput.trim() && fontSize === (settings?.font_size ?? "medium"))}
                 className="flex h-9 items-center gap-2 border border-brand-700 px-4 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {saving ? "Saving…" : "Save"}

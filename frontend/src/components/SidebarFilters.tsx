@@ -66,7 +66,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
   }
 
   return (
-    <aside className="flex min-h-0 flex-col">
+    <aside className="flex h-full min-h-0 flex-col">
       <div className="flex h-14 items-center justify-between border-b border-line/60 px-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Filter className="h-4 w-4 text-brand-700" />

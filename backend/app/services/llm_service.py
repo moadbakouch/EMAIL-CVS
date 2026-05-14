@@ -14,11 +14,12 @@ settings = get_settings()
 
 def build_extraction_prompt(resume_text: str) -> str:
     return f"""
-You are extracting structured candidate information from a resume.
-Return exactly one valid JSON object and no prose.
-Use null for missing fields. Do not infer facts that are not present.
+Tu es un assistant spécialisé dans l'extraction d'informations structurées depuis des CVs.
+Le CV peut être rédigé en français ou en anglais. Extrais toutes les informations avec précision.
+Retourne exactement un objet JSON valide, sans aucun texte en dehors du JSON.
+Utilise null pour les champs manquants. Ne déduis pas de faits non présents dans le texte.
 
-Schema:
+Schéma attendu :
 {{
   "first_name": string | null,
   "last_name": string | null,
@@ -27,7 +28,7 @@ Schema:
   "location": string | null,
   "years_of_experience": number | null,
   "seniority_level": "Junior" | "Mid" | "Senior" | "Lead" | null,
-  "skills": string[],  // short keyword-style only — e.g. "Python", "Project Management", "React Native". Never full sentences. Max 4 words per skill.
+  "skills": string[],
   "work_history": [
     {{
       "company": string | null,
@@ -38,7 +39,13 @@ Schema:
   ]
 }}
 
-Resume text:
+Règles strictes pour les compétences (skills) :
+- Chaque compétence doit être un terme court et précis, comme il apparaîtrait sur un CV professionnel.
+- Exemples valides : "Python", "Gestion de projet", "React", "SQL", "Lean Six Sigma", "Comptabilité", "Node.js", "Management d'équipe"
+- INTERDIT : Copier des phrases entières du texte. INTERDIT : Plus de 4 mots par compétence. INTERDIT : Compétences vagues sans valeur comme "Bonne communication" ou "Travail en équipe".
+- Identifie et normalise les compétences techniques, outils, langues, certifications et savoir-faire métier.
+
+Texte du CV :
 ---
 {resume_text}
 ---

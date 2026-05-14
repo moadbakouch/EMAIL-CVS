@@ -63,19 +63,27 @@ export interface CandidateFilters {
   collectionId: string | null;
 }
 
+export interface CandidateNote {
+  id: string;
+  candidate_id: string;
+  content: string;
+  created_at: string;
+}
+
 export interface UserSettings {
   gemini_api_key: string | null;
   provider: "gemini" | "ollama";
   gmail_connected: boolean;
   gmail_user_email: string | null;
+  font_size: "small" | "medium" | "large";
 }
 
 export const STATUS_CONFIG: Record<string, { bg: string; text: string; dot: string; label: string }> = {
-  new:         { bg: "bg-zinc-100",  text: "text-zinc-600",   dot: "bg-zinc-400",   label: "New" },
-  reviewed:    { bg: "bg-blue-50",   text: "text-blue-700",   dot: "bg-blue-500",   label: "Reviewed" },
-  shortlisted: { bg: "bg-green-50",  text: "text-green-700",  dot: "bg-green-500",  label: "Shortlisted" },
-  presented:   { bg: "bg-purple-50", text: "text-purple-700", dot: "bg-purple-500", label: "Presented" },
-  archived:    { bg: "bg-red-50",    text: "text-red-600",    dot: "bg-red-400",    label: "Archived" },
+  new:         { bg: "bg-zinc-100",  text: "text-zinc-600",   dot: "bg-zinc-400",   label: "Nouveau" },
+  reviewed:    { bg: "bg-blue-50",   text: "text-blue-700",   dot: "bg-blue-500",   label: "Examiné" },
+  shortlisted: { bg: "bg-green-50",  text: "text-green-700",  dot: "bg-green-500",  label: "Présélectionné" },
+  presented:   { bg: "bg-purple-50", text: "text-purple-700", dot: "bg-purple-500", label: "Présenté" },
+  archived:    { bg: "bg-red-50",    text: "text-red-600",    dot: "bg-red-400",    label: "Archivé" },
 };
 
 export const ALL_STATUSES = ["new", "reviewed", "shortlisted", "presented", "archived"] as const;

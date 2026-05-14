@@ -107,6 +107,18 @@ class CandidatePatch(BaseModel):
     status: str | None = None
 
 
+class NoteRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    candidate_id: str
+    content: str
+    created_at: datetime
+
+
+class NoteCreate(BaseModel):
+    content: str
+
+
 class HealthRead(BaseModel):
     status: str
     database: bool

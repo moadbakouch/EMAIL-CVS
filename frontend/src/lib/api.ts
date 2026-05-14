@@ -1,5 +1,5 @@
 import axios from "axios";
-import type { Candidate, CandidateFilters, CandidateListResponse, Collection, HealthResponse, Tag, UserSettings } from "./types";
+import type { Candidate, CandidateFilters, CandidateListResponse, CandidateNote, Collection, HealthResponse, Tag, UserSettings } from "./types";
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
@@ -158,9 +158,27 @@ export async function fetchSettings(): Promise<UserSettings> {
   return response.data;
 }
 
-export async function saveSettings(geminiApiKey: string | null): Promise<UserSettings> {
-  const response = await api.post<UserSettings>("/api/settings", { gemini_api_key: geminiApiKey });
+export async function saveSettings(geminiApiKey: string | null, fontSize?: string): Promise<UserSettings> {
+  const response = await api.post<UserSettings>("/api/settings", {
+    gemini_api_key: geminiApiKey,
+    font_size: fontSize,
+  });
   return response.data;
+}
+
+// Notes
+export async function fetchNotes(candidateId: string): Promise<CandidateNote[]> {
+  const response = await api.get<CandidateNote[]>(`/api/candidates/${candidateId}/notes`);
+  return response.data;
+}
+
+export async function createNote(candidateId: string, content: string): Promise<CandidateNote> {
+  const response = await api.post<CandidateNote>(`/api/candidates/${candidateId}/notes`, { content });
+  return response.data;
+}
+
+export async function deleteNote(candidateId: string, noteId: string): Promise<void> {
+  await api.delete(`/api/candidates/${candidateId}/notes/${noteId}`);
 }
 
 export async function startGmailAuth(): Promise<{ auth_url: string }> {

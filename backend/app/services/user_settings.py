@@ -54,6 +54,14 @@ def save_gmail_credentials(
     })
 
 
+def get_font_size() -> str:
+    return load().get("font_size") or "medium"
+
+
+def save_font_size(size: str) -> None:
+    save({"font_size": size})
+
+
 def clear_gmail_credentials() -> None:
     data = load()
     for key in ("gmail_access_token", "gmail_refresh_token", "gmail_token_expiry", "gmail_user_email"):
