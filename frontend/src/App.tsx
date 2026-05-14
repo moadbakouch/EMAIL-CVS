@@ -6,9 +6,10 @@ import { CommandPalette } from "./components/CommandPalette";
 import { ConsultantProfile } from "./components/ConsultantProfile";
 import { HealthOverlay } from "./components/HealthOverlay";
 import { PreviewPane } from "./components/PreviewPane";
+import { SetupScreen } from "./components/SetupScreen";
 import { SidebarFilters } from "./components/SidebarFilters";
-import { fetchHealth, fetchSettings, fetchStatus } from "./lib/api";
-import type { HealthResponse } from "./lib/types";
+import { fetchHealth, fetchSettings, fetchSetupStatus, fetchStatus } from "./lib/api";
+import type { HealthResponse, SetupStatus } from "./lib/types";
 import { useCandidateStore } from "./stores/useCandidateStore";
 
 function clamp(val: number, min: number, max: number) {
@@ -81,6 +82,8 @@ export default function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [checking, setChecking] = useState(true);
   const [backendReachable, setBackendReachable] = useState(false);
+  const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
+  const [setupDismissed, setSetupDismissed] = useState(false);
   const [procStatus, setProcStatus] = useState<{ pending: number; totalFiles: number }>({ pending: 0, totalFiles: 0 });
   const [cmdOpen, setCmdOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(240);
@@ -103,6 +106,7 @@ export default function App() {
         setBackendReachable(true);
         setChecking(false);
         void fetchCandidates();
+        void fetchSetupStatus().then(setSetupStatus);
         return;
       } catch {
         await new Promise((r) => window.setTimeout(r, 1000));
@@ -123,6 +127,7 @@ export default function App() {
           setHealth(payload);
           setBackendReachable(true);
           setChecking(false);
+          void fetchSetupStatus().then(setSetupStatus);
           return;
         } catch {
           await new Promise((r) => window.setTimeout(r, 1000));
@@ -181,6 +186,17 @@ export default function App() {
         health={health}
         backendReachable={backendReachable}
         checking={checking}
+        onRestart={window.__TAURI__ ? () => void restartBackend() : undefined}
+      />
+    );
+  }
+
+  if (setupStatus?.needs_setup && !setupDismissed) {
+    return (
+      <SetupScreen
+        status={setupStatus}
+        onComplete={() => void fetchSetupStatus().then(setSetupStatus)}
+        onDismiss={() => setSetupDismissed(true)}
         onRestart={window.__TAURI__ ? () => void restartBackend() : undefined}
       />
     );

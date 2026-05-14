@@ -10,8 +10,10 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from app.config import get_settings
+from app.config import LOCAL_DATA_DIR, get_settings
 from app.services import user_settings
+
+_DATA_DIR = LOCAL_DATA_DIR
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/setup", tags=["setup"])
@@ -85,5 +87,40 @@ async def pull_model(body: PullRequest) -> StreamingResponse:
         except Exception as exc:
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
         yield "data: {\"done\": true}\n\n"
+
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
+
+_OLLAMA_DARWIN_URL = "https://github.com/ollama/ollama/releases/latest/download/ollama-darwin"
+
+
+@router.post("/download-ollama")
+async def download_ollama() -> StreamingResponse:
+    """Download the Ollama binary to DATA_DIR/bin/ollama, streaming SSE progress."""
+
+    async def stream():
+        dest = _DATA_DIR / "bin" / "ollama"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            async with httpx.AsyncClient(timeout=None, follow_redirects=True) as client:
+                async with client.stream("GET", _OLLAMA_DARWIN_URL) as resp:
+                    resp.raise_for_status()
+                    total = int(resp.headers.get("content-length", 0))
+                    received = 0
+                    last_pct = -1
+                    with dest.open("wb") as f:
+                        async for chunk in resp.aiter_bytes(65536):
+                            f.write(chunk)
+                            received += len(chunk)
+                            if total:
+                                pct = int(received * 100 / total)
+                                if pct != last_pct:
+                                    last_pct = pct
+                                    yield f"data: {json.dumps({'progress': pct})}\n\n"
+                                    await asyncio.sleep(0)
+            dest.chmod(0o755)
+            yield f"data: {json.dumps({'done': True})}\n\n"
+        except Exception as exc:
+            yield f"data: {json.dumps({'error': str(exc)})}\n\n"
 
     return StreamingResponse(stream(), media_type="text/event-stream")

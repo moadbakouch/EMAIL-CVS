@@ -38,12 +38,14 @@ os.environ["EMAIL_CVS_DATA_DIR"] = str(DATA_DIR)
 def _find_ollama() -> Path | None:
     if not getattr(sys, "frozen", False):
         return None
-    # Tauri places all sidecars next to the main executable
     exe_dir = Path(sys.executable).parent
+    # Also search DATA_DIR/bin for binaries downloaded at runtime via the setup UI
+    search_dirs = [exe_dir, DATA_DIR / "bin"]
     for name in ("ollama-aarch64-apple-darwin", "ollama-x86_64-apple-darwin", "ollama"):
-        p = exe_dir / name
-        if p.exists():
-            return p
+        for d in search_dirs:
+            p = d / name
+            if p.is_file():
+                return p
     return None
 
 

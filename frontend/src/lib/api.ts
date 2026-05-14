@@ -196,6 +196,34 @@ export async function fetchSetupStatus(): Promise<SetupStatus> {
   return response.data;
 }
 
+export function downloadOllamaStream(
+  onProgress: (data: { progress?: number; done?: boolean; error?: string }) => void,
+): () => void {
+  const ctrl = new AbortController();
+  fetch(`${API_BASE_URL}/api/setup/download-ollama`, {
+    method: "POST",
+    signal: ctrl.signal,
+  }).then(async (res) => {
+    const reader = res.body?.getReader();
+    const decoder = new TextDecoder();
+    if (!reader) return;
+    let buf = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() ?? "";
+      for (const line of lines) {
+        if (line.startsWith("data: ")) {
+          try { onProgress(JSON.parse(line.slice(6))); } catch { /* skip */ }
+        }
+      }
+    }
+  }).catch(() => { /* aborted or network error */ });
+  return () => ctrl.abort();
+}
+
 export function pullModelStream(
   model: string,
   onProgress: (data: { status?: string; completed?: number; total?: number; error?: string; done?: boolean }) => void,

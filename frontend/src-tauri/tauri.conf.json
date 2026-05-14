@@ -30,7 +30,12 @@
       "targets": "all",
       "identifier": "local.email-cvs.app",
       "externalBin": ["binaries/backend"],
-      "icon": []
+      "icon": [
+        "icons/32x32.png",
+        "icons/128x128.png",
+        "icons/128x128@2x.png",
+        "icons/icon.icns"
+      ]
     },
     "security": {
       "csp": "default-src 'self'; connect-src http://127.0.0.1:8000 http://localhost:8000; img-src 'self' data: blob: http://127.0.0.1:8000; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'"
