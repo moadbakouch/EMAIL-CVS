@@ -42,19 +42,40 @@ class CandidateExtract(BaseModel):
 
 class SkillRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-
     id: str
     name: str
 
 
 class WorkHistoryRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-
     id: str
     company_name: str | None
     job_title: str | None
     start_date: date | None
     end_date: date | None
+
+
+class TagRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    colour: str
+
+
+class TagCreate(BaseModel):
+    name: str
+    colour: str = "#6366f1"
+
+
+class CollectionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    created_at: datetime
+
+
+class CollectionCreate(BaseModel):
+    name: str
 
 
 class CandidateRead(BaseModel):
@@ -70,8 +91,20 @@ class CandidateRead(BaseModel):
     seniority_level: str | None
     document_path: str
     parsed_at: datetime
+    status: str
     skills: list[SkillRead]
     work_history: list[WorkHistoryRead]
+    tags: list[TagRead]
+    collections: list[CollectionRead]
+
+
+class CandidatePatch(BaseModel):
+    first_name: str | None = None
+    last_name: str | None = None
+    location: str | None = None
+    years_of_experience: float | None = None
+    seniority_level: str | None = None
+    status: str | None = None
 
 
 class HealthRead(BaseModel):

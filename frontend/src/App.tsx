@@ -2,8 +2,10 @@ import { Child, Command } from "@tauri-apps/api/shell";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CandidateTable } from "./components/CandidateTable";
+import { CommandPalette } from "./components/CommandPalette";
 import { ConsultantProfile } from "./components/ConsultantProfile";
 import { HealthOverlay } from "./components/HealthOverlay";
+import { PreviewPane } from "./components/PreviewPane";
 import { SidebarFilters } from "./components/SidebarFilters";
 import { fetchHealth, fetchStatus } from "./lib/api";
 import type { HealthResponse } from "./lib/types";
@@ -16,9 +18,7 @@ declare global {
 }
 
 async function startBackendSidecar(): Promise<Child | null> {
-  if (!window.__TAURI__) {
-    return null;
-  }
+  if (!window.__TAURI__) return null;
   try {
     const command = Command.sidecar("binaries/backend");
     return await command.spawn();
@@ -32,38 +32,35 @@ function IndexingBanner({ pending, totalFiles }: { pending: number; totalFiles: 
   const processed = Math.max(0, totalFiles - pending);
   const pct = totalFiles > 0 ? Math.round((processed / totalFiles) * 100) : 0;
   return (
-    <div className="shrink-0 border-b border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-900">
+    <div className="shrink-0 rounded-xl border border-blue-200/60 bg-blue-50/90 px-4 py-2 text-sm text-blue-900 shadow-pane">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
           <span className="font-medium">Indexing CVs with AI</span>
-          <span className="text-blue-600">
-            {processed}&nbsp;/&nbsp;{totalFiles}
-          </span>
+          <span className="text-blue-600">{processed}&nbsp;/&nbsp;{totalFiles}</span>
         </div>
         <span className="tabular-nums text-blue-600">{pct}%</span>
       </div>
       <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-blue-200">
-        <div
-          className="h-full rounded-full bg-blue-600 transition-all duration-700 ease-out"
-          style={{ width: `${pct}%` }}
-        />
+        <div className="h-full rounded-full bg-blue-600 transition-all duration-700 ease-out" style={{ width: `${pct}%` }} />
       </div>
     </div>
   );
 }
 
 export default function App() {
-  const fetchCandidates = useCandidateStore((state) => state.fetchCandidates);
-  const filters = useCandidateStore((state) => state.filters);
-  const viewMode = useCandidateStore((state) => state.viewMode);
+  const fetchCandidates = useCandidateStore((s) => s.fetchCandidates);
+  const fetchTags = useCandidateStore((s) => s.fetchTags);
+  const fetchCollections = useCandidateStore((s) => s.fetchCollections);
+  const filters = useCandidateStore((s) => s.filters);
+  const viewMode = useCandidateStore((s) => s.viewMode);
+  const selectedCandidateId = useCandidateStore((s) => s.selectedCandidateId);
+
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [checking, setChecking] = useState(true);
   const [backendReachable, setBackendReachable] = useState(false);
-  const [procStatus, setProcStatus] = useState<{ pending: number; totalFiles: number }>({
-    pending: 0,
-    totalFiles: 0,
-  });
+  const [procStatus, setProcStatus] = useState<{ pending: number; totalFiles: number }>({ pending: 0, totalFiles: 0 });
+  const [cmdOpen, setCmdOpen] = useState(false);
   const sidecarRef = useRef<Child | null>(null);
 
   async function restartBackend() {
@@ -75,7 +72,7 @@ export default function App() {
     }
     await new Promise((r) => window.setTimeout(r, 800));
     sidecarRef.current = await startBackendSidecar();
-    for (let attempt = 0; attempt < 24; attempt += 1) {
+    for (let i = 0; i < 24; i++) {
       try {
         const payload = await fetchHealth();
         setHealth(payload);
@@ -93,73 +90,62 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-
     async function boot() {
       sidecarRef.current = await startBackendSidecar();
-      for (let attempt = 0; attempt < 24; attempt += 1) {
+      for (let i = 0; i < 24; i++) {
         try {
           const payload = await fetchHealth();
-          if (cancelled) {
-            return;
-          }
+          if (cancelled) return;
           setHealth(payload);
           setBackendReachable(true);
           setChecking(false);
           return;
         } catch {
-          await new Promise((resolve) => window.setTimeout(resolve, 1000));
+          await new Promise((r) => window.setTimeout(r, 1000));
         }
       }
-      if (!cancelled) {
-        setChecking(false);
-        setBackendReachable(false);
-      }
+      if (!cancelled) { setChecking(false); setBackendReachable(false); }
     }
-
     void boot();
-
-    const cleanup = () => {
-      if (sidecarRef.current) {
-        void sidecarRef.current.kill();
-      }
-    };
+    const cleanup = () => { if (sidecarRef.current) void sidecarRef.current.kill(); };
     window.addEventListener("beforeunload", cleanup);
-
-    return () => {
-      cancelled = true;
-      window.removeEventListener("beforeunload", cleanup);
-      cleanup();
-    };
+    return () => { cancelled = true; window.removeEventListener("beforeunload", cleanup); cleanup(); };
   }, [fetchCandidates]);
 
-  // Fetch candidates whenever the backend is reachable or filters change.
-  // No longer gated on Ollama — already-indexed candidates are always viewable.
   useEffect(() => {
     if (backendReachable) {
       void fetchCandidates();
+      void fetchTags();
+      void fetchCollections();
     }
-  }, [backendReachable, fetchCandidates, filters.maxExperience, filters.minExperience, filters.selectedSkills]);
+  }, [backendReachable, fetchCandidates, fetchTags, fetchCollections, filters.maxExperience, filters.minExperience, filters.selectedSkills, filters.selectedStatuses, filters.selectedTagIds, filters.collectionId]);
 
-  // Poll queue depth every 2 s.
-  // prevPending starts at -1 (sentinel) so the first poll at pending=0 still
-  // triggers a candidate refetch — this covers the case where processing
-  // finishes before the first interval fires.
   useEffect(() => {
     if (!backendReachable) return;
     let prevPending = -1;
     const id = setInterval(() => {
-      void fetchStatus()
-        .then((s) => {
-          const firstPoll = prevPending === -1;
-          const drained = prevPending > 0 && s.pending === 0;
-          if ((firstPoll && s.pending === 0) || drained) void fetchCandidates();
-          prevPending = s.pending;
-          setProcStatus(s);
-        })
-        .catch(() => undefined);
+      void fetchStatus().then((s) => {
+        const firstPoll = prevPending === -1;
+        const drained = prevPending > 0 && s.pending === 0;
+        if ((firstPoll && s.pending === 0) || drained) void fetchCandidates();
+        prevPending = s.pending;
+        setProcStatus(s);
+      }).catch(() => undefined);
     }, 2000);
     return () => clearInterval(id);
   }, [backendReachable, fetchCandidates]);
+
+  // Cmd+K to open command palette
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        setCmdOpen(true);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   if (checking || !backendReachable) {
     return (
@@ -173,26 +159,50 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen min-h-[680px] flex-col overflow-hidden max-lg:block max-lg:h-auto max-lg:min-h-screen max-lg:overflow-visible">
+    <div className="flex h-screen min-h-[680px] flex-col overflow-hidden bg-surface">
       {health && !health.ollama && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+        <div className="flex shrink-0 items-center gap-2 mx-2 mt-2 rounded-xl border border-amber-200/60 bg-amber-50/90 px-4 py-2 text-sm text-amber-800 shadow-pane">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           Ollama offline — new CVs won&apos;t be extracted until Ollama is running.
         </div>
       )}
       {procStatus.pending > 0 && (
-        <IndexingBanner pending={procStatus.pending} totalFiles={procStatus.totalFiles} />
+        <div className="mx-2 mt-2">
+          <IndexingBanner pending={procStatus.pending} totalFiles={procStatus.totalFiles} />
+        </div>
       )}
+
       {viewMode === "profile" ? (
-        <main className="min-h-0 flex-1 overflow-hidden bg-surface text-ink">
-          <ConsultantProfile />
+        <main className="min-h-0 flex-1 overflow-hidden p-2">
+          <div className="h-full rounded-2xl overflow-hidden shadow-panel glass-light">
+            <ConsultantProfile />
+          </div>
         </main>
       ) : (
-        <main className="grid min-h-0 flex-1 grid-cols-[280px_minmax(520px,1fr)] overflow-hidden bg-surface text-ink max-xl:grid-cols-[250px_minmax(460px,1fr)] max-lg:min-h-0 max-lg:flex-none max-lg:h-auto max-lg:grid-cols-1 max-lg:overflow-auto">
-          <SidebarFilters onRestartBackend={window.__TAURI__ ? () => void restartBackend() : undefined} />
-          <CandidateTable />
+        <main className="min-h-0 flex-1 overflow-hidden">
+          <div
+            className={`grid h-full min-h-0 gap-2 p-2 ${
+              selectedCandidateId
+                ? "grid-cols-[240px_1fr_360px]"
+                : "grid-cols-[240px_1fr]"
+            }`}
+          >
+            <div className="min-h-0 rounded-2xl overflow-hidden shadow-panel glass">
+              <SidebarFilters onRestartBackend={window.__TAURI__ ? () => void restartBackend() : undefined} />
+            </div>
+            <div className="min-h-0 rounded-2xl overflow-hidden shadow-panel glass-light">
+              <CandidateTable />
+            </div>
+            {selectedCandidateId && (
+              <div className="min-h-0 rounded-2xl overflow-hidden shadow-panel glass-light">
+                <PreviewPane />
+              </div>
+            )}
+          </div>
         </main>
       )}
+
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
     </div>
   );
 }

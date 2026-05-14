@@ -1,3 +1,5 @@
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import * as Popover from "@radix-ui/react-popover";
 import {
   ColumnDef,
   flexRender,
@@ -6,29 +8,159 @@ import {
   SortingState,
   useReactTable,
 } from "@tanstack/react-table";
-import { ArrowDownUp, MapPin, Upload } from "lucide-react";
-import { useMemo, useState } from "react";
+import {
+  ArrowDownUp,
+  Columns3,
+  Copy,
+  Download,
+  Loader2,
+  MapPin,
+  MoreHorizontal,
+  Search,
+  Tag,
+  Trash2,
+  Upload,
+  UserRound,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCvUpload } from "../hooks/useCvUpload";
-import type { Candidate } from "../lib/types";
+import { STATUS_CONFIG, type Candidate } from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
 
-function fullName(candidate: Candidate): string {
-  const name = [candidate.first_name, candidate.last_name].filter(Boolean).join(" ");
-  return name || candidate.email || "Unknown candidate";
+const SORT_KEY = "cv_table_sort";
+
+function fullName(c: Candidate): string {
+  const n = [c.first_name, c.last_name].filter(Boolean).join(" ");
+  return n || c.email || "Unknown candidate";
 }
 
-function latestTitle(candidate: Candidate): string {
-  return candidate.work_history[0]?.job_title ?? candidate.seniority_level ?? "Unspecified";
+function latestTitle(c: Candidate): string {
+  return c.work_history[0]?.job_title ?? c.seniority_level ?? "Unspecified";
 }
+
+function matchesSearch(c: Candidate, q: string): boolean {
+  if (!q) return true;
+  const lower = q.toLowerCase();
+  return (
+    fullName(c).toLowerCase().includes(lower) ||
+    (c.email?.toLowerCase().includes(lower) ?? false) ||
+    (c.location?.toLowerCase().includes(lower) ?? false) ||
+    c.skills.some((s) => s.name.toLowerCase().includes(lower)) ||
+    c.work_history.some(
+      (w) =>
+        (w.job_title?.toLowerCase().includes(lower) ?? false) ||
+        (w.company_name?.toLowerCase().includes(lower) ?? false),
+    )
+  );
+}
+
+const DEFAULT_VISIBLE: Record<string, boolean> = {
+  status: true,
+  title: true,
+  experience: true,
+  location: true,
+  tags: true,
+};
+const VISIBILITY_KEY = "cv_col_visibility";
 
 export function CandidateTable() {
-  const candidates = useCandidateStore((state) => state.candidates);
-  const loading = useCandidateStore((state) => state.loading);
-  const error = useCandidateStore((state) => state.error);
-  const openProfile = useCandidateStore((state) => state.openProfile);
-  const [sorting, setSorting] = useState<SortingState>([]);
-  const { state: uploadState, upload } = useCvUpload();
+  const candidates = useCandidateStore((s) => s.candidates);
+  const loading = useCandidateStore((s) => s.loading);
+  const error = useCandidateStore((s) => s.error);
+  const selectedCandidateId = useCandidateStore((s) => s.selectedCandidateId);
+  const searchQuery = useCandidateStore((s) => s.searchQuery);
+  const setSearchQuery = useCandidateStore((s) => s.setSearchQuery);
+  const selectCandidate = useCandidateStore((s) => s.selectCandidate);
+  const deselectCandidate = useCandidateStore((s) => s.deselectCandidate);
+  const openProfile = useCandidateStore((s) => s.openProfile);
+  const deleteCandidate = useCandidateStore((s) => s.deleteCandidate);
+  const exportCurrent = useCandidateStore((s) => s.exportCurrent);
+
+  const [sorting, setSorting] = useState<SortingState>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(SORT_KEY) ?? "[]") as SortingState;
+    } catch {
+      return [];
+    }
+  });
+  const [colVisible, setColVisible] = useState<Record<string, boolean>>(() => {
+    try {
+      return { ...DEFAULT_VISIBLE, ...(JSON.parse(localStorage.getItem(VISIBILITY_KEY) ?? "{}") as Record<string, boolean>) };
+    } catch {
+      return { ...DEFAULT_VISIBLE };
+    }
+  });
   const [isDragOver, setIsDragOver] = useState(false);
+  const { state: uploadState, upload } = useCvUpload();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const tableBodyRef = useRef<HTMLTableSectionElement>(null);
+
+  const filteredCandidates = useMemo(
+    () => candidates.filter((c) => matchesSearch(c, searchQuery)),
+    [candidates, searchQuery],
+  );
+
+  const toggleCol = useCallback((id: string) => {
+    setColVisible((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      localStorage.setItem(VISIBILITY_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(SORT_KEY, JSON.stringify(sorting));
+  }, [sorting]);
+
+  // Keyboard navigation
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const target = e.target as HTMLElement;
+      const inInput =
+        target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.isContentEditable;
+
+      if (e.key === "/" && !inInput) {
+        e.preventDefault();
+        searchInputRef.current?.focus?.();
+        return;
+      }
+      if (e.key === "Escape") {
+        if (searchInputRef.current && document.activeElement === searchInputRef.current) {
+          searchInputRef.current.blur();
+          return;
+        }
+        deselectCandidate();
+        return;
+      }
+      if (inInput) return;
+
+      const ids = filteredCandidates.map((c) => c.id);
+      const idx = ids.indexOf(selectedCandidateId ?? "");
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const next = ids[Math.min(idx + 1, ids.length - 1)];
+        if (next) selectCandidate(next);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const prev = ids[Math.max(idx - 1, 0)];
+        if (prev) selectCandidate(prev);
+      } else if (e.key === "Enter" && selectedCandidateId) {
+        openProfile();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [filteredCandidates, selectedCandidateId, selectCandidate, deselectCandidate, openProfile]);
+
+  // Scroll selected row into view
+  useEffect(() => {
+    if (!selectedCandidateId) return;
+    const row = tableBodyRef.current?.querySelector<HTMLElement>(`[data-id="${selectedCandidateId}"]`);
+    if (row) row.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [selectedCandidateId]);
 
   function dragHasFiles(e: React.DragEvent): boolean {
     return Array.from(e.dataTransfer.types).includes("Files");
@@ -40,45 +172,107 @@ export function CandidateTable() {
         id: "name",
         header: "Name",
         accessorFn: fullName,
-        cell: ({ row }) => (
-          <div className="min-w-0">
-            <div className="truncate font-medium">{fullName(row.original)}</div>
-            <div className="truncate text-xs text-zinc-500">{row.original.email ?? "No email"}</div>
-          </div>
-        ),
+        cell: ({ row }) => {
+          const c = row.original;
+          return (
+            <div className="min-w-0">
+              <div className="truncate font-medium">{fullName(c)}</div>
+              <div className="truncate text-xs text-zinc-500">{c.email ?? "No email"}</div>
+            </div>
+          );
+        },
+      },
+      {
+        id: "status",
+        header: "Status",
+        accessorFn: (c) => c.status,
+        cell: ({ row }) => {
+          const cfg = STATUS_CONFIG[row.original.status] ?? STATUS_CONFIG.new;
+          return (
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${cfg.bg} ${cfg.text}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
+              {cfg.label}
+            </span>
+          );
+        },
       },
       {
         id: "title",
         header: "Title",
         accessorFn: latestTitle,
-        cell: ({ row }) => <span className="truncate">{latestTitle(row.original)}</span>,
+        cell: ({ row }) => <span className="truncate text-sm">{latestTitle(row.original)}</span>,
       },
       {
         id: "experience",
         header: "Exp",
-        accessorFn: (candidate) => candidate.years_of_experience ?? 0,
+        accessorFn: (c) => c.years_of_experience ?? 0,
         cell: ({ row }) => (
-          <span className="font-medium">{row.original.years_of_experience ?? "-"} yrs</span>
+          <span className="font-medium">{row.original.years_of_experience ?? "—"} yrs</span>
         ),
       },
       {
         id: "location",
         header: "Location",
-        accessorFn: (candidate) => candidate.location ?? "",
+        accessorFn: (c) => c.location ?? "",
         cell: ({ row }) => (
           <span className="flex min-w-0 items-center gap-1 truncate text-zinc-700">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-            {row.original.location ?? "-"}
+            {row.original.location ?? "—"}
           </span>
         ),
       },
+      {
+        id: "tags",
+        header: "Tags",
+        enableSorting: false,
+        accessorFn: (c) => c.tags.map((t) => t.name).join(", "),
+        cell: ({ row }) => {
+          const tags = row.original.tags;
+          if (tags.length === 0) return null;
+          const visible = tags.slice(0, 2);
+          const extra = tags.length - 2;
+          return (
+            <div className="flex items-center gap-0.5 flex-wrap">
+              {visible.map((t) => (
+                <span
+                  key={t.id}
+                  className="rounded-full px-1.5 py-0.5 text-xs font-medium"
+                  style={{ backgroundColor: t.colour + "22", color: t.colour }}
+                >
+                  {t.name}
+                </span>
+              ))}
+              {extra > 0 && <span className="text-xs text-zinc-400">+{extra}</span>}
+            </div>
+          );
+        },
+      },
+      {
+        id: "actions",
+        header: "",
+        enableSorting: false,
+        size: 40,
+        cell: ({ row }) => (
+          <RowMenu
+            candidate={row.original}
+            onOpen={() => { selectCandidate(row.original.id); openProfile(); }}
+            onDelete={() => void deleteCandidate(row.original.id)}
+          />
+        ),
+      },
     ],
-    [],
+    [selectCandidate, openProfile, deleteCandidate],
   );
 
+  const visibleColumns = columns.filter((col) => {
+    const id = col.id as string;
+    if (id === "name" || id === "actions") return true;
+    return colVisible[id] !== false;
+  });
+
   const table = useReactTable({
-    data: candidates,
-    columns,
+    data: filteredCandidates,
+    columns: visibleColumns,
     state: { sorting },
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
@@ -87,53 +281,79 @@ export function CandidateTable() {
 
   return (
     <section
-      className="relative flex min-h-0 flex-col bg-white"
-      onDragEnter={(e) => {
-        if (dragHasFiles(e)) {
-          e.preventDefault();
-          setIsDragOver(true);
-        }
-      }}
-      onDragOver={(e) => {
-        if (dragHasFiles(e)) {
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "copy";
-        }
-      }}
-      onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setIsDragOver(false);
-      }}
-      onDrop={(e) => {
-        if (!dragHasFiles(e)) return;
-        e.preventDefault();
-        setIsDragOver(false);
-        void upload(e.dataTransfer.files);
-      }}
+      className="relative flex min-h-0 flex-col"
+      onDragEnter={(e) => { if (dragHasFiles(e)) { e.preventDefault(); setIsDragOver(true); } }}
+      onDragOver={(e) => { if (dragHasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
+      onDragLeave={(e) => { if (e.currentTarget === e.target) setIsDragOver(false); }}
+      onDrop={(e) => { if (!dragHasFiles(e)) return; e.preventDefault(); setIsDragOver(false); void upload(e.dataTransfer.files); }}
     >
-      <div className="flex h-14 items-center justify-between border-b border-line px-4">
-        <div>
-          <h1 className="text-sm font-semibold">Candidates</h1>
-          <p className="text-xs text-zinc-500">{candidates.length} indexed profiles</p>
+      {/* Toolbar */}
+      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line/60 px-3">
+        <div className="relative flex-1 min-w-0">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+          <input
+            ref={searchInputRef}
+            type="search"
+            placeholder="Search… (press /)"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="h-8 w-full rounded-xl border border-line/60 bg-white/60 pl-8 pr-3 text-sm placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:bg-white/90 transition-all"
+          />
         </div>
-        {loading ? <span className="text-xs font-medium text-brand-700">Syncing</span> : null}
+        <span className="shrink-0 text-xs text-zinc-400 tabular-nums">
+          {filteredCandidates.length}{searchQuery ? ` / ${candidates.length}` : ""}
+        </span>
+        {loading && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-brand-500" />}
+
+        {/* Column visibility */}
+        <Popover.Root>
+          <Popover.Trigger asChild>
+            <button type="button" className="grid h-8 w-8 place-items-center rounded-xl border border-line/60 text-zinc-500 hover:bg-black/5 transition-colors" title="Toggle columns">
+              <Columns3 className="h-4 w-4" />
+            </button>
+          </Popover.Trigger>
+          <Popover.Content align="end" className="z-20 w-40 rounded-2xl border border-line/60 bg-white/95 backdrop-blur-xl p-2 shadow-float">
+            {(["status", "title", "experience", "location", "tags"] as const).map((id) => (
+              <label key={id} className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm hover:bg-zinc-50 capitalize">
+                <input
+                  type="checkbox"
+                  checked={colVisible[id] !== false}
+                  onChange={() => toggleCol(id)}
+                  className="accent-brand-700"
+                />
+                {id === "experience" ? "Exp" : id}
+              </label>
+            ))}
+          </Popover.Content>
+        </Popover.Root>
+
+        {/* Export */}
+        <button
+          type="button"
+          onClick={() => void exportCurrent()}
+          className="grid h-8 w-8 place-items-center rounded-xl border border-line/60 text-zinc-500 hover:bg-black/5 transition-colors"
+          title="Export to CSV"
+        >
+          <Download className="h-4 w-4" />
+        </button>
       </div>
-      {error ? <div className="border-b border-line bg-red-50 px-4 py-2 text-sm text-signal-red">{error}</div> : null}
+
+      {error && <div className="shrink-0 border-b border-line bg-red-50 px-4 py-2 text-sm text-signal-red">{error}</div>}
       {uploadState.kind === "uploading" && (
-        <div className="border-b border-line bg-brand-50 px-4 py-2 text-sm text-brand-800">
+        <div className="shrink-0 border-b border-line bg-brand-50 px-4 py-2 text-sm text-brand-800">
           Uploading {uploadState.total} file{uploadState.total === 1 ? "" : "s"}…
         </div>
       )}
       {uploadState.kind === "done" && (
-        <div className="border-b border-line bg-green-50 px-4 py-2 text-sm text-green-800">
-          {uploadState.saved > 0
-            ? `${uploadState.saved} CV${uploadState.saved === 1 ? "" : "s"} added · processing in background`
-            : "No PDFs uploaded"}
-          {uploadState.skipped > 0 && ` · ${uploadState.skipped} skipped (not PDF)`}
+        <div className="shrink-0 border-b border-line bg-green-50 px-4 py-2 text-sm text-green-800">
+          {uploadState.saved > 0 ? `${uploadState.saved} CV${uploadState.saved === 1 ? "" : "s"} added · processing` : "No PDFs uploaded"}
+          {uploadState.skipped > 0 && ` · ${uploadState.skipped} skipped`}
         </div>
       )}
       {uploadState.kind === "error" && (
-        <div className="border-b border-line bg-red-50 px-4 py-2 text-sm text-signal-red">{uploadState.message}</div>
+        <div className="shrink-0 border-b border-line bg-red-50 px-4 py-2 text-sm text-signal-red">{uploadState.message}</div>
       )}
+
       {isDragOver && (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-brand-50/95 backdrop-blur-sm">
           <Upload className="mb-3 h-10 w-10 text-brand-700" />
@@ -141,56 +361,150 @@ export function CandidateTable() {
           <p className="mt-1 text-sm text-brand-700">They&apos;ll be indexed automatically</p>
         </div>
       )}
+
       <div className="min-h-0 overflow-auto">
-        <table className="w-full table-fixed text-sm">
-          <thead className="sticky top-0 z-10 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
-            {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id}>
-                {headerGroup.headers.map((header) => (
-                  <th key={header.id} className="border-b border-line px-4 py-3 font-semibold">
-                    <button
-                      type="button"
-                      onClick={header.column.getToggleSortingHandler()}
-                      className="flex max-w-full items-center gap-1 truncate"
-                    >
-                      <span className="truncate">
-                        {flexRender(header.column.columnDef.header, header.getContext())}
-                      </span>
-                      <ArrowDownUp className="h-3 w-3 shrink-0" />
-                    </button>
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 z-10 bg-white/80 backdrop-blur-sm text-left text-xs uppercase tracking-wide text-zinc-400">
+            {table.getHeaderGroups().map((hg) => (
+              <tr key={hg.id}>
+                {hg.headers.map((h) => (
+                  <th key={h.id} className="border-b border-line px-3 py-3 font-semibold">
+                    {h.column.getCanSort() ? (
+                      <button
+                        type="button"
+                        onClick={h.column.getToggleSortingHandler()}
+                        className="flex items-center gap-1"
+                      >
+                        {flexRender(h.column.columnDef.header, h.getContext())}
+                        <ArrowDownUp className="h-3 w-3 shrink-0 opacity-50" />
+                      </button>
+                    ) : (
+                      flexRender(h.column.columnDef.header, h.getContext())
+                    )}
                   </th>
                 ))}
               </tr>
             ))}
           </thead>
-          <tbody>
-            {table.getRowModel().rows.map((row) => (
-              <tr
-                key={row.id}
-                onClick={() => openProfile(row.original.id)}
-                className="cursor-pointer border-b border-line bg-white hover:bg-brand-50"
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <td key={cell.id} className="px-4 py-3 align-middle">
-                    <div className="truncate">{flexRender(cell.column.columnDef.cell, cell.getContext())}</div>
-                  </td>
-                ))}
-              </tr>
-            ))}
+          <tbody ref={tableBodyRef}>
+            {table.getRowModel().rows.map((row) => {
+              const isSelected = selectedCandidateId === row.original.id;
+              return (
+                <tr
+                  key={row.id}
+                  data-id={row.original.id}
+                  onClick={() => {
+                    if (isSelected) deselectCandidate();
+                    else selectCandidate(row.original.id);
+                  }}
+                  onDoubleClick={() => { selectCandidate(row.original.id); openProfile(); }}
+                  className={`group cursor-pointer border-b border-line/40 transition-colors ${
+                    isSelected ? "bg-brand-50/80" : "hover:bg-black/[0.025]"
+                  }`}
+                >
+                  {row.getVisibleCells().map((cell) => (
+                    <td key={cell.id} className="truncate px-3 py-2.5 align-middle">
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
-        {candidates.length === 0 && !loading ? (
+
+        {filteredCandidates.length === 0 && !loading && (
           <div className="grid h-64 place-items-center px-6 text-center">
             <div>
-              <Upload className="mx-auto mb-3 h-8 w-8 text-zinc-400" />
-              <p className="text-sm font-medium text-zinc-700">No candidates yet</p>
-              <p className="mt-1 text-sm text-zinc-500">
-                Drop PDF CVs here, or click <span className="font-medium text-brand-700">Add CVs</span> in the sidebar.
-              </p>
+              {searchQuery ? (
+                <>
+                  <Search className="mx-auto mb-3 h-8 w-8 text-zinc-300" />
+                  <p className="text-sm font-medium text-zinc-700">No results for &ldquo;{searchQuery}&rdquo;</p>
+                  <p className="mt-1 text-sm text-zinc-500">Try a different search term or clear filters.</p>
+                </>
+              ) : (
+                <>
+                  <Upload className="mx-auto mb-3 h-8 w-8 text-zinc-400" />
+                  <p className="text-sm font-medium text-zinc-700">No candidates yet</p>
+                  <p className="mt-1 text-sm text-zinc-500">
+                    Drop PDF CVs here, or click <span className="font-medium text-brand-700">Add CVs</span> in the sidebar.
+                  </p>
+                </>
+              )}
             </div>
           </div>
-        ) : null}
+        )}
       </div>
     </section>
+  );
+}
+
+function RowMenu({
+  candidate,
+  onOpen,
+  onDelete,
+}: {
+  candidate: Candidate;
+  onOpen: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button
+          type="button"
+          onClick={(e) => e.stopPropagation()}
+          className="grid h-6 w-6 place-items-center rounded text-zinc-400 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-zinc-100 hover:text-zinc-700"
+          aria-label="Row actions"
+        >
+          <MoreHorizontal className="h-4 w-4" />
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={4}
+          className="z-50 w-44 rounded-2xl border border-line/60 bg-white/95 backdrop-blur-xl py-1.5 shadow-float"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <DropdownMenu.Item
+            onSelect={onOpen}
+            className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 focus:outline-none"
+          >
+            <UserRound className="h-3.5 w-3.5 text-zinc-400" />
+            Open profile
+          </DropdownMenu.Item>
+          {candidate.email && (
+            <DropdownMenu.Item
+              onSelect={() => void navigator.clipboard.writeText(candidate.email!)}
+              className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 focus:outline-none"
+            >
+              <Copy className="h-3.5 w-3.5 text-zinc-400" />
+              Copy email
+            </DropdownMenu.Item>
+          )}
+          <DropdownMenu.Item
+            onSelect={() => {
+              const tagNames = candidate.tags.map((t) => t.name).join(", ");
+              void navigator.clipboard.writeText(
+                `${[candidate.first_name, candidate.last_name].filter(Boolean).join(" ")}\t${candidate.email ?? ""}\t${tagNames}`,
+              );
+            }}
+            className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 focus:outline-none"
+          >
+            <Tag className="h-3.5 w-3.5 text-zinc-400" />
+            Copy row data
+          </DropdownMenu.Item>
+          <DropdownMenu.Separator className="my-1 border-t border-line" />
+          <DropdownMenu.Item
+            onSelect={onDelete}
+            className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm text-signal-red hover:bg-red-50 focus:outline-none"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Delete candidate
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }

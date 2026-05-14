@@ -84,8 +84,8 @@ export function SettingsPanel() {
       </Dialog.Trigger>
 
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 border border-line bg-white p-6 shadow-pane">
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/20 backdrop-blur-md" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-line/50 bg-white/92 backdrop-blur-3xl p-6 shadow-float focus:outline-none">
           <div className="mb-5 flex items-center justify-between">
             <Dialog.Title className="text-base font-semibold">Settings</Dialog.Title>
             <Dialog.Close asChild>
@@ -118,7 +118,7 @@ export function SettingsPanel() {
               value={keyInput}
               onChange={(e) => setKeyInput(e.target.value)}
               placeholder={settings?.gemini_api_key ? "Enter new key to replace…" : "AIza…"}
-              className="h-10 w-full border border-line bg-white px-3 text-sm font-mono outline-none focus:border-brand-700 focus:ring-1 focus:ring-brand-100"
+              className="h-10 w-full rounded-xl border border-line/60 bg-white/70 px-3 text-sm font-mono outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-500/30 transition-all"
             />
             <p className="text-xs text-zinc-400">
               Get your key at{" "}

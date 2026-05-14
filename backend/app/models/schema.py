@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-
 from datetime import date
 
 from sqlalchemy import Column, Date, DateTime, Float, ForeignKey, String, Table
@@ -22,6 +21,20 @@ candidate_skills = Table(
     Column("skill_id", ForeignKey("skills.id"), primary_key=True),
 )
 
+candidate_tags_assoc = Table(
+    "candidate_tags_assoc",
+    Base.metadata,
+    Column("candidate_id", ForeignKey("candidates.id"), primary_key=True),
+    Column("tag_id", ForeignKey("tags.id"), primary_key=True),
+)
+
+collection_members = Table(
+    "collection_members",
+    Base.metadata,
+    Column("collection_id", ForeignKey("collections.id"), primary_key=True),
+    Column("candidate_id", ForeignKey("candidates.id"), primary_key=True),
+)
+
 
 class Candidate(Base):
     __tablename__ = "candidates"
@@ -36,6 +49,7 @@ class Candidate(Base):
     seniority_level: Mapped[str | None] = mapped_column(String, nullable=True)
     document_path: Mapped[str] = mapped_column(String, nullable=False)
     parsed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="new")
 
     skills: Mapped[list[Skill]] = relationship(
         secondary=candidate_skills,
@@ -45,6 +59,16 @@ class Candidate(Base):
     work_history: Mapped[list[WorkHistory]] = relationship(
         back_populates="candidate",
         cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    tags: Mapped[list[Tag]] = relationship(
+        secondary=candidate_tags_assoc,
+        back_populates="candidates",
+        lazy="selectin",
+    )
+    collections: Mapped[list[Collection]] = relationship(
+        secondary=collection_members,
+        back_populates="members",
         lazy="selectin",
     )
 
@@ -74,12 +98,35 @@ class WorkHistory(Base):
     candidate: Mapped[Candidate] = relationship(back_populates="work_history")
 
 
-class IngestedFile(Base):
-    """Tracks every PDF path that has been run through the ingestion pipeline.
+class Tag(Base):
+    __tablename__ = "tags"
 
-    Keyed by absolute path so that restarts never re-queue already-processed
-    files even when email-dedup causes document_path to change on the Candidate.
-    """
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=uuid_string)
+    name: Mapped[str] = mapped_column(String, unique=True, nullable=False, index=True)
+    colour: Mapped[str] = mapped_column(String, nullable=False, default="#6366f1")
+
+    candidates: Mapped[list[Candidate]] = relationship(
+        secondary=candidate_tags_assoc,
+        back_populates="tags",
+    )
+
+
+class Collection(Base):
+    __tablename__ = "collections"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=uuid_string)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+    members: Mapped[list[Candidate]] = relationship(
+        secondary=collection_members,
+        back_populates="collections",
+        lazy="selectin",
+    )
+
+
+class IngestedFile(Base):
+    """Tracks every PDF path that has been run through the ingestion pipeline."""
 
     __tablename__ = "ingested_files"
 

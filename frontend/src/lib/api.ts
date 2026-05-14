@@ -1,5 +1,5 @@
 import axios from "axios";
-import type { Candidate, CandidateListResponse, HealthResponse, UserSettings } from "./types";
+import type { Candidate, CandidateFilters, CandidateListResponse, Collection, HealthResponse, Tag, UserSettings } from "./types";
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
@@ -17,16 +17,20 @@ export async function fetchCandidates(params: {
   minExperience?: number;
   maxExperience?: number;
   skills?: string[];
+  status?: string[];
+  tagIds?: string[];
+  collectionId?: string | null;
 }): Promise<CandidateListResponse> {
   const response = await api.get<CandidateListResponse>("/api/candidates", {
     params: {
       min_experience: params.minExperience,
       max_experience: params.maxExperience,
       skills: params.skills,
+      status: params.status,
+      tag_ids: params.tagIds,
+      collection_id: params.collectionId ?? undefined,
     },
-    paramsSerializer: {
-      indexes: null,
-    },
+    paramsSerializer: { indexes: null },
   });
   return response.data;
 }
@@ -34,6 +38,36 @@ export async function fetchCandidates(params: {
 export async function fetchSimilarCandidates(candidateId: string): Promise<Candidate[]> {
   const response = await api.get<Candidate[]>(`/api/candidates/${candidateId}/similar`);
   return response.data;
+}
+
+export async function patchCandidate(
+  candidateId: string,
+  data: Partial<Pick<Candidate, "first_name" | "last_name" | "location" | "years_of_experience" | "seniority_level" | "status">>,
+): Promise<Candidate> {
+  const response = await api.patch<Candidate>(`/api/candidates/${candidateId}`, data);
+  return response.data;
+}
+
+export async function deleteCandidate(candidateId: string): Promise<void> {
+  await api.delete(`/api/candidates/${candidateId}`);
+}
+
+export async function addTagToCandidate(candidateId: string, tagId: string): Promise<Candidate> {
+  const response = await api.post<Candidate>(`/api/candidates/${candidateId}/tags/${tagId}`);
+  return response.data;
+}
+
+export async function removeTagFromCandidate(candidateId: string, tagId: string): Promise<void> {
+  await api.delete(`/api/candidates/${candidateId}/tags/${tagId}`);
+}
+
+export async function addCandidateToCollection(candidateId: string, collectionId: string): Promise<Candidate> {
+  const response = await api.post<Candidate>(`/api/candidates/${candidateId}/collections/${collectionId}`);
+  return response.data;
+}
+
+export async function removeCandidateFromCollection(candidateId: string, collectionId: string): Promise<void> {
+  await api.delete(`/api/candidates/${candidateId}/collections/${collectionId}`);
 }
 
 export async function triggerIndexing(): Promise<{ queued: number }> {
@@ -67,15 +101,65 @@ export function documentUrl(documentPath: string): string {
   return `${API_BASE_URL}/api/documents/${encodeURIComponent(filename)}`;
 }
 
+export async function exportCandidates(filters: CandidateFilters): Promise<void> {
+  const response = await api.get("/api/candidates/export", {
+    params: {
+      min_experience: filters.minExperience > 0 ? filters.minExperience : undefined,
+      max_experience: filters.maxExperience < 30 ? filters.maxExperience : undefined,
+      skills: filters.selectedSkills,
+      status: filters.selectedStatuses,
+      tag_ids: filters.selectedTagIds,
+      collection_id: filters.collectionId ?? undefined,
+    },
+    paramsSerializer: { indexes: null },
+    responseType: "blob",
+  });
+  const url = URL.createObjectURL(new Blob([response.data as BlobPart], { type: "text/csv" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "candidates.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Tags
+export async function fetchTags(): Promise<Tag[]> {
+  const response = await api.get<Tag[]>("/api/tags");
+  return response.data;
+}
+
+export async function createTag(name: string, colour: string): Promise<Tag> {
+  const response = await api.post<Tag>("/api/tags", { name, colour });
+  return response.data;
+}
+
+export async function deleteTag(tagId: string): Promise<void> {
+  await api.delete(`/api/tags/${tagId}`);
+}
+
+// Collections
+export async function fetchCollections(): Promise<Collection[]> {
+  const response = await api.get<Collection[]>("/api/collections");
+  return response.data;
+}
+
+export async function createCollection(name: string): Promise<Collection> {
+  const response = await api.post<Collection>("/api/collections", { name });
+  return response.data;
+}
+
+export async function deleteCollection(collectionId: string): Promise<void> {
+  await api.delete(`/api/collections/${collectionId}`);
+}
+
+// Settings / Auth
 export async function fetchSettings(): Promise<UserSettings> {
   const response = await api.get<UserSettings>("/api/settings");
   return response.data;
 }
 
 export async function saveSettings(geminiApiKey: string | null): Promise<UserSettings> {
-  const response = await api.post<UserSettings>("/api/settings", {
-    gemini_api_key: geminiApiKey,
-  });
+  const response = await api.post<UserSettings>("/api/settings", { gemini_api_key: geminiApiKey });
   return response.data;
 }
 

@@ -102,14 +102,14 @@ export function ConsultantProfile() {
   const summary = buildSummary(candidate);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-white">
+    <div className="flex h-full min-h-0 flex-col">
       {/* Header bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-line px-4">
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-line/60 px-4">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
             onClick={closeProfile}
-            className="grid h-8 w-8 place-items-center border border-line text-zinc-700 hover:bg-zinc-50"
+            className="grid h-8 w-8 place-items-center rounded-xl border border-line/60 text-zinc-700 hover:bg-black/5 transition-colors"
             aria-label="Back to list"
             title="Back to list"
           >
@@ -131,7 +131,7 @@ export function ConsultantProfile() {
               await findSimilar();
               closeProfile();
             }}
-            className="flex h-8 items-center gap-2 border border-line px-3 text-sm text-zinc-700 hover:bg-zinc-50"
+            className="flex h-8 items-center gap-2 rounded-xl border border-line/60 px-3 text-sm text-zinc-700 hover:bg-black/5 transition-colors"
             title="Find similar candidates, returns to list"
           >
             <GitCompareArrows className="h-4 w-4" />
@@ -141,7 +141,7 @@ export function ConsultantProfile() {
       </header>
 
       {/* Tabs */}
-      <nav className="flex shrink-0 items-center gap-1 border-b border-line bg-zinc-50 px-4">
+      <nav className="flex shrink-0 items-center gap-1 border-b border-line/60 bg-white/30 px-4">
         {[
           { id: "overview" as const, label: "Overview" },
           { id: "history" as const, label: "Work History" },
@@ -177,7 +177,7 @@ export function ConsultantProfile() {
         </section>
 
         {/* Right: PDF */}
-        <section className="flex min-h-0 flex-col bg-zinc-100">
+        <section className="flex min-h-0 flex-col bg-black/[0.025]">
           {highlightTerm && (
             <div className="flex shrink-0 items-center justify-between border-b border-line bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
               <span>

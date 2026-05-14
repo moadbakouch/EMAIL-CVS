@@ -7,7 +7,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.api import CandidateExtract
-from app.models.schema import Candidate, Skill, WorkHistory
+from app.models.schema import Candidate, Collection, Skill, Tag, WorkHistory
 from app.services.llm_service import extract_candidate
 from app.services.pdf_service import RejectedDocument, assert_cv_like_pdf, extract_full_text
 from app.services.vector_service import upsert_candidate_vector
@@ -23,10 +23,8 @@ def _is_skill_like(name: str) -> bool:
     if not name or len(name) > 50:
         return False
     words = name.split()
-    # More than 6 words is almost certainly a sentence fragment
     if len(words) > 6:
         return False
-    # Ends with period or contains verb-like punctuation
     if name.endswith(".") or name.endswith(";"):
         return False
     return True
@@ -106,6 +104,8 @@ def candidate_query() -> Select[tuple[Candidate]]:
     return select(Candidate).options(
         selectinload(Candidate.skills),
         selectinload(Candidate.work_history),
+        selectinload(Candidate.tags),
+        selectinload(Candidate.collections),
     )
 
 
@@ -114,6 +114,9 @@ def list_candidates(
     min_experience: float | None = None,
     max_experience: float | None = None,
     skills: list[str] | None = None,
+    status: list[str] | None = None,
+    tag_ids: list[str] | None = None,
+    collection_id: str | None = None,
 ) -> list[Candidate]:
     statement = candidate_query().order_by(Candidate.parsed_at.desc())
     if min_experience is not None:
@@ -122,12 +125,16 @@ def list_candidates(
         statement = statement.where(Candidate.years_of_experience <= max_experience)
     candidates = list(db.scalars(statement).unique().all())
     if skills:
-        requested = {skill.lower() for skill in skills}
-        candidates = [
-            candidate
-            for candidate in candidates
-            if requested.issubset({skill.name.lower() for skill in candidate.skills})
-        ]
+        requested = {s.lower() for s in skills}
+        candidates = [c for c in candidates if requested.issubset({s.name.lower() for s in c.skills})]
+    if status:
+        status_set = {s.lower() for s in status}
+        candidates = [c for c in candidates if c.status in status_set]
+    if tag_ids:
+        tag_id_set = set(tag_ids)
+        candidates = [c for c in candidates if tag_id_set.issubset({t.id for t in c.tags})]
+    if collection_id:
+        candidates = [c for c in candidates if any(col.id == collection_id for col in c.collections)]
     return candidates
 
 
@@ -143,5 +150,32 @@ def candidates_by_ids(db: Session, ids: list[str]) -> list[Candidate]:
     if not ids:
         return []
     candidates = list(db.scalars(candidate_query().where(Candidate.id.in_(ids))).unique().all())
-    by_id = {candidate.id: candidate for candidate in candidates}
-    return [by_id[candidate_id] for candidate_id in ids if candidate_id in by_id]
+    by_id = {c.id: c for c in candidates}
+    return [by_id[cid] for cid in ids if cid in by_id]
+
+
+def patch_candidate(db: Session, candidate_id: str, data: dict) -> Candidate | None:
+    candidate = db.scalar(candidate_query().where(Candidate.id == candidate_id))
+    if not candidate:
+        return None
+    allowed = {"first_name", "last_name", "location", "years_of_experience", "seniority_level", "status"}
+    for key, value in data.items():
+        if key in allowed:
+            setattr(candidate, key, value)
+    db.commit()
+    db.refresh(candidate)
+    return candidate
+
+
+def delete_candidate(db: Session, candidate_id: str) -> bool:
+    candidate = db.get(Candidate, candidate_id)
+    if not candidate:
+        return False
+    try:
+        from app.services.vector_service import get_lance_table
+        get_lance_table().delete(f"id = '{candidate_id}'")
+    except Exception:
+        pass
+    db.delete(candidate)
+    db.commit()
+    return True

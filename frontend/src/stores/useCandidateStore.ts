@@ -1,38 +1,94 @@
 import { create } from "zustand";
-import { fetchCandidates, fetchSimilarCandidates } from "../lib/api";
-import type { Candidate, CandidateFilters } from "../lib/types";
+import {
+  addCandidateToCollection,
+  addTagToCandidate,
+  createCollection as apiCreateCollection,
+  createTag as apiCreateTag,
+  deleteCandidate as apiDeleteCandidate,
+  deleteCollection as apiDeleteCollection,
+  deleteTag as apiDeleteTag,
+  exportCandidates as apiExport,
+  fetchCandidates,
+  fetchCollections as apiFetchCollections,
+  fetchSimilarCandidates,
+  fetchTags as apiFetchTags,
+  patchCandidate as apiPatch,
+  removeCandidateFromCollection,
+  removeTagFromCandidate,
+} from "../lib/api";
+import type { Candidate, CandidateFilters, Collection, Tag } from "../lib/types";
 
 export type ViewMode = "list" | "profile";
 
 interface CandidateState {
   candidates: Candidate[];
   skills: string[];
+  allTags: Tag[];
+  allCollections: Collection[];
   filters: CandidateFilters;
+  searchQuery: string;
   selectedCandidateId: string | null;
   viewMode: ViewMode;
   loading: boolean;
   error: string | null;
+
   fetchCandidates: () => Promise<void>;
+  fetchTags: () => Promise<void>;
+  fetchCollections: () => Promise<void>;
   findSimilar: () => Promise<void>;
+
+  setSearchQuery: (q: string) => void;
   setExperienceRange: (range: [number, number]) => void;
   toggleSkill: (skill: string) => void;
-  setSelectedCandidateId: (candidateId: string | null) => void;
-  openProfile: (candidateId: string) => void;
+  toggleStatus: (status: string) => void;
+  toggleTagFilter: (tagId: string) => void;
+  setCollectionFilter: (collectionId: string | null) => void;
+  resetFilters: () => void;
+
+  selectCandidate: (candidateId: string) => void;
+  deselectCandidate: () => void;
+  openProfile: (candidateId?: string) => void;
   closeProfile: () => void;
+  setSelectedCandidateId: (candidateId: string | null) => void;
+
+  patchCandidate: (candidateId: string, data: Partial<Candidate>) => Promise<void>;
+  deleteCandidate: (candidateId: string) => Promise<void>;
+  addTag: (candidateId: string, tagId: string) => Promise<void>;
+  removeTag: (candidateId: string, tagId: string) => Promise<void>;
+  addToCollection: (candidateId: string, collectionId: string) => Promise<void>;
+  removeFromCollection: (candidateId: string, collectionId: string) => Promise<void>;
+  createTag: (name: string, colour: string) => Promise<Tag>;
+  deleteTag: (tagId: string) => Promise<void>;
+  createCollection: (name: string) => Promise<Collection>;
+  deleteCollection: (collectionId: string) => Promise<void>;
+  exportCurrent: () => Promise<void>;
+}
+
+const DEFAULT_FILTERS: CandidateFilters = {
+  minExperience: 0,
+  maxExperience: 30,
+  selectedSkills: [],
+  selectedStatuses: [],
+  selectedTagIds: [],
+  collectionId: null,
+};
+
+function updateCandidate(candidates: Candidate[], updated: Candidate): Candidate[] {
+  return candidates.map((c) => (c.id === updated.id ? updated : c));
 }
 
 export const useCandidateStore = create<CandidateState>((set, get) => ({
   candidates: [],
   skills: [],
-  filters: {
-    minExperience: 0,
-    maxExperience: 30,
-    selectedSkills: [],
-  },
+  allTags: [],
+  allCollections: [],
+  filters: { ...DEFAULT_FILTERS },
+  searchQuery: "",
   selectedCandidateId: null,
   viewMode: "list",
   loading: false,
   error: null,
+
   fetchCandidates: async () => {
     const { filters } = get();
     set({ loading: true, error: null });
@@ -41,47 +97,56 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
         minExperience: filters.minExperience,
         maxExperience: filters.maxExperience,
         skills: filters.selectedSkills,
+        status: filters.selectedStatuses,
+        tagIds: filters.selectedTagIds,
+        collectionId: filters.collectionId,
       });
       set((state) => ({
         candidates: payload.candidates,
         skills: payload.skills,
         loading: false,
         selectedCandidateId:
-          state.selectedCandidateId && payload.candidates.some((item) => item.id === state.selectedCandidateId)
+          state.selectedCandidateId &&
+          payload.candidates.some((c) => c.id === state.selectedCandidateId)
             ? state.selectedCandidateId
-            : payload.candidates[0]?.id ?? null,
+            : null,
       }));
     } catch (error) {
-      set({
-        loading: false,
-        error: error instanceof Error ? error.message : "Unable to fetch candidates.",
-      });
+      set({ loading: false, error: error instanceof Error ? error.message : "Unable to fetch candidates." });
     }
   },
+
+  fetchTags: async () => {
+    try {
+      const tags = await apiFetchTags();
+      set({ allTags: tags });
+    } catch { /* silent */ }
+  },
+
+  fetchCollections: async () => {
+    try {
+      const collections = await apiFetchCollections();
+      set({ allCollections: collections });
+    } catch { /* silent */ }
+  },
+
   findSimilar: async () => {
     const { selectedCandidateId } = get();
-    if (!selectedCandidateId) {
-      return;
-    }
+    if (!selectedCandidateId) return;
     set({ loading: true, error: null });
     try {
       const candidates = await fetchSimilarCandidates(selectedCandidateId);
-      set({
-        candidates,
-        loading: false,
-        selectedCandidateId: candidates[0]?.id ?? selectedCandidateId,
-      });
+      set({ candidates, loading: false, selectedCandidateId: candidates[0]?.id ?? selectedCandidateId });
     } catch (error) {
-      set({
-        loading: false,
-        error: error instanceof Error ? error.message : "Unable to fetch similar candidates.",
-      });
+      set({ loading: false, error: error instanceof Error ? error.message : "Unable to fetch similar candidates." });
     }
   },
+
+  setSearchQuery: (q) => set({ searchQuery: q }),
+
   setExperienceRange: ([minExperience, maxExperience]) =>
-    set((state) => ({
-      filters: { ...state.filters, minExperience, maxExperience },
-    })),
+    set((state) => ({ filters: { ...state.filters, minExperience, maxExperience } })),
+
   toggleSkill: (skill) =>
     set((state) => {
       const exists = state.filters.selectedSkills.includes(skill);
@@ -89,12 +154,131 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
         filters: {
           ...state.filters,
           selectedSkills: exists
-            ? state.filters.selectedSkills.filter((item) => item !== skill)
+            ? state.filters.selectedSkills.filter((s) => s !== skill)
             : [...state.filters.selectedSkills, skill],
         },
       };
     }),
-  setSelectedCandidateId: (candidateId) => set({ selectedCandidateId: candidateId }),
-  openProfile: (candidateId) => set({ selectedCandidateId: candidateId, viewMode: "profile" }),
+
+  toggleStatus: (status) =>
+    set((state) => {
+      const exists = state.filters.selectedStatuses.includes(status);
+      return {
+        filters: {
+          ...state.filters,
+          selectedStatuses: exists
+            ? state.filters.selectedStatuses.filter((s) => s !== status)
+            : [...state.filters.selectedStatuses, status],
+        },
+      };
+    }),
+
+  toggleTagFilter: (tagId) =>
+    set((state) => {
+      const exists = state.filters.selectedTagIds.includes(tagId);
+      return {
+        filters: {
+          ...state.filters,
+          selectedTagIds: exists
+            ? state.filters.selectedTagIds.filter((id) => id !== tagId)
+            : [...state.filters.selectedTagIds, tagId],
+        },
+      };
+    }),
+
+  setCollectionFilter: (collectionId) =>
+    set((state) => ({ filters: { ...state.filters, collectionId } })),
+
+  resetFilters: () => {
+    set({ filters: { ...DEFAULT_FILTERS }, searchQuery: "" });
+    void get().fetchCandidates();
+  },
+
+  selectCandidate: (candidateId) => set({ selectedCandidateId: candidateId, viewMode: "list" }),
+  deselectCandidate: () => set({ selectedCandidateId: null, viewMode: "list" }),
+  openProfile: (candidateId) =>
+    set((state) => ({
+      viewMode: "profile",
+      selectedCandidateId: candidateId ?? state.selectedCandidateId,
+    })),
   closeProfile: () => set({ viewMode: "list" }),
+  setSelectedCandidateId: (candidateId) => set({ selectedCandidateId: candidateId }),
+
+  patchCandidate: async (candidateId, data) => {
+    const updated = await apiPatch(candidateId, data as Parameters<typeof apiPatch>[1]);
+    set((state) => ({ candidates: updateCandidate(state.candidates, updated) }));
+  },
+
+  deleteCandidate: async (candidateId) => {
+    await apiDeleteCandidate(candidateId);
+    set((state) => ({
+      candidates: state.candidates.filter((c) => c.id !== candidateId),
+      selectedCandidateId: state.selectedCandidateId === candidateId ? null : state.selectedCandidateId,
+    }));
+  },
+
+  addTag: async (candidateId, tagId) => {
+    const updated = await addTagToCandidate(candidateId, tagId);
+    set((state) => ({ candidates: updateCandidate(state.candidates, updated) }));
+  },
+
+  removeTag: async (candidateId, tagId) => {
+    await removeTagFromCandidate(candidateId, tagId);
+    set((state) => ({
+      candidates: state.candidates.map((c) =>
+        c.id === candidateId ? { ...c, tags: c.tags.filter((t) => t.id !== tagId) } : c,
+      ),
+    }));
+  },
+
+  addToCollection: async (candidateId, collectionId) => {
+    const updated = await addCandidateToCollection(candidateId, collectionId);
+    set((state) => ({ candidates: updateCandidate(state.candidates, updated) }));
+  },
+
+  removeFromCollection: async (candidateId, collectionId) => {
+    await removeCandidateFromCollection(candidateId, collectionId);
+    set((state) => ({
+      candidates: state.candidates.map((c) =>
+        c.id === candidateId
+          ? { ...c, collections: c.collections.filter((col) => col.id !== collectionId) }
+          : c,
+      ),
+    }));
+  },
+
+  createTag: async (name, colour) => {
+    const tag = await apiCreateTag(name, colour);
+    set((state) => ({ allTags: [...state.allTags.filter((t) => t.id !== tag.id), tag].sort((a, b) => a.name.localeCompare(b.name)) }));
+    return tag;
+  },
+
+  deleteTag: async (tagId) => {
+    await apiDeleteTag(tagId);
+    set((state) => ({
+      allTags: state.allTags.filter((t) => t.id !== tagId),
+      candidates: state.candidates.map((c) => ({ ...c, tags: c.tags.filter((t) => t.id !== tagId) })),
+    }));
+  },
+
+  createCollection: async (name) => {
+    const col = await apiCreateCollection(name);
+    set((state) => ({ allCollections: [...state.allCollections, col].sort((a, b) => a.name.localeCompare(b.name)) }));
+    return col;
+  },
+
+  deleteCollection: async (collectionId) => {
+    await apiDeleteCollection(collectionId);
+    set((state) => ({
+      allCollections: state.allCollections.filter((c) => c.id !== collectionId),
+      candidates: state.candidates.map((c) => ({ ...c, collections: c.collections.filter((col) => col.id !== collectionId) })),
+      filters: state.filters.collectionId === collectionId
+        ? { ...state.filters, collectionId: null }
+        : state.filters,
+    }));
+  },
+
+  exportCurrent: async () => {
+    await apiExport(get().filters);
+  },
 }));
