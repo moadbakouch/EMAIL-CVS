@@ -14,9 +14,12 @@ router = APIRouter(prefix="/api", tags=["health"])
 @router.get("/health", response_model=HealthRead)
 def health() -> HealthRead:
     database_ok = False
-    with SessionLocal() as db:
-        db.execute(text("select 1"))
-        database_ok = True
+    try:
+        with SessionLocal() as db:
+            db.execute(text("select 1"))
+            database_ok = True
+    except Exception:
+        pass
 
     ollama_ok, ollama_message = check_ollama()
     embedding_ok = get_embedding_model() is not None

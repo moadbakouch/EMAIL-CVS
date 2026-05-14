@@ -129,7 +129,7 @@ def list_candidates(
         candidates = [c for c in candidates if requested.issubset({s.name.lower() for s in c.skills})]
     if status:
         status_set = {s.lower() for s in status}
-        candidates = [c for c in candidates if c.status in status_set]
+        candidates = [c for c in candidates if c.status.lower() in status_set]
     if tag_ids:
         tag_id_set = set(tag_ids)
         candidates = [c for c in candidates if tag_id_set.issubset({t.id for t in c.tags})]

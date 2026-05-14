@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, File, Request, UploadFile
 
 from app.config import get_settings
-from app.services.watcher_service import _get_unprocessed_pdfs
+from app.services.watcher_service import _get_unprocessed_pdfs, resume_worker
 
 router = APIRouter(prefix="/api", tags=["status"])
 
@@ -31,6 +31,43 @@ async def trigger_indexing(request: Request) -> dict[str, int]:
     for pdf_path in unprocessed:
         await queue.put(pdf_path)
     return {"queued": len(unprocessed)}
+
+
+@router.post("/restart-workers")
+async def restart_workers(request: Request) -> dict:
+    """Cancel dead worker tasks, start fresh ones, re-queue any stuck files."""
+    settings = get_settings()
+    queue = getattr(request.app.state, "resume_queue", None)
+    if queue is None:
+        return {"ok": False, "error": "Queue not initialized"}
+
+    worker_tasks: list[asyncio.Task] = getattr(request.app.state, "worker_tasks", [])
+    alive = [t for t in worker_tasks if not t.done()]
+    dead_count = len(worker_tasks) - len(alive)
+
+    # Drain queue to avoid duplicate processing after re-queue
+    drained = 0
+    while not queue.empty():
+        try:
+            queue.get_nowait()
+            queue.task_done()
+            drained += 1
+        except Exception:
+            break
+
+    # Re-queue every file not yet in the database
+    unprocessed = await asyncio.to_thread(_get_unprocessed_pdfs, settings.resumes_dir)
+    for path in unprocessed:
+        await queue.put(path)
+
+    # Restart worker if all tasks are dead
+    if not alive:
+        new_task = asyncio.create_task(resume_worker(queue))
+        request.app.state.worker_tasks = [new_task]
+    else:
+        request.app.state.worker_tasks = alive
+
+    return {"ok": True, "requeued": len(unprocessed), "workers_restarted": dead_count}
 
 
 @router.post("/upload")

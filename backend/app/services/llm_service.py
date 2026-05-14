@@ -107,11 +107,16 @@ def _extract_with_gemini(resume_text: str, api_key: str) -> CandidateExtract:
     raise last_exc  # type: ignore[misc]
 
 
+def _effective_ollama_model() -> str:
+    from app.services.user_settings import get_ollama_model
+    return get_ollama_model() or settings.ollama_model
+
+
 def _extract_with_ollama(resume_text: str) -> CandidateExtract:
     response = requests.post(
         f"{settings.ollama_url.rstrip('/')}/api/generate",
         json={
-            "model": settings.ollama_model,
+            "model": _effective_ollama_model(),
             "prompt": build_extraction_prompt(resume_text),
             "format": "json",
             "stream": False,
@@ -142,8 +147,9 @@ def check_ollama() -> tuple[bool, str | None]:
         response.raise_for_status()
         models = response.json().get("models", [])
         model_names = {item.get("name") for item in models if isinstance(item, dict)}
-        if settings.ollama_model not in model_names:
-            return False, f"Ollama is running, but {settings.ollama_model} is not installed."
+        effective_model = _effective_ollama_model()
+        if effective_model not in model_names:
+            return False, f"Ollama is running, but {effective_model} is not installed."
         return True, None
     except requests.RequestException as exc:
         logger.debug("Ollama health check failed: %s", exc)

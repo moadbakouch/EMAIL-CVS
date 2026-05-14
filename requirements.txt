@@ -6,6 +6,7 @@ lancedb
 watchdog
 sentence-transformers
 requests
+httpx
 pydantic
 python-dotenv
 python-multipart

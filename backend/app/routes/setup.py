@@ -71,21 +71,31 @@ class PullRequest(BaseModel):
 @router.post("/pull-model")
 async def pull_model(body: PullRequest) -> StreamingResponse:
     cfg = get_settings()
+    model_name = body.model
 
     async def stream():
+        pulled_ok = False
         try:
             async with httpx.AsyncClient(timeout=None) as client:
                 async with client.stream(
                     "POST",
                     f"{cfg.ollama_url}/api/pull",
-                    json={"name": body.model, "stream": True},
+                    json={"name": model_name, "stream": True},
                 ) as resp:
                     async for line in resp.aiter_lines():
                         if line.strip():
                             yield f"data: {line}\n\n"
+                            try:
+                                if json.loads(line).get("status") == "success":
+                                    pulled_ok = True
+                            except Exception:
+                                pass
                             await asyncio.sleep(0)
         except Exception as exc:
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+        if pulled_ok:
+            user_settings.save({"ollama_model": model_name})
+            logger.info("Saved ollama_model=%s to user settings", model_name)
         yield "data: {\"done\": true}\n\n"
 
     return StreamingResponse(stream(), media_type="text/event-stream")

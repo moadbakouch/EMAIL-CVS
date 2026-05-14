@@ -54,6 +54,14 @@ def save_gmail_credentials(
     })
 
 
+def get_ollama_model() -> str | None:
+    return load().get("ollama_model") or None
+
+
+def save_ollama_model(model: str) -> None:
+    save({"ollama_model": model})
+
+
 def get_font_size() -> str:
     return load().get("font_size") or "medium"
 

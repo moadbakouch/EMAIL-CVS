@@ -75,6 +75,11 @@ export async function triggerIndexing(): Promise<{ queued: number }> {
   return response.data;
 }
 
+export async function restartWorkers(): Promise<{ ok: boolean; requeued: number; workers_restarted: number }> {
+  const response = await api.post<{ ok: boolean; requeued: number; workers_restarted: number }>("/api/restart-workers");
+  return response.data;
+}
+
 export interface UploadResult {
   saved: string[];
   skipped: string[];

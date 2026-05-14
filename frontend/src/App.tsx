@@ -8,7 +8,7 @@ import { HealthOverlay } from "./components/HealthOverlay";
 import { PreviewPane } from "./components/PreviewPane";
 import { SetupScreen } from "./components/SetupScreen";
 import { SidebarFilters } from "./components/SidebarFilters";
-import { fetchHealth, fetchSettings, fetchSetupStatus, fetchStatus } from "./lib/api";
+import { fetchHealth, fetchSettings, fetchSetupStatus, fetchStatus, restartWorkers } from "./lib/api";
 import type { HealthResponse, SetupStatus } from "./lib/types";
 import { useCandidateStore } from "./stores/useCandidateStore";
 
@@ -91,21 +91,34 @@ export default function App() {
   const sidecarRef = useRef<Child | null>(null);
 
   async function restartBackend() {
+    // Try light restart first: restart dead workers + re-queue stuck files
+    try {
+      await restartWorkers();
+      void fetchCandidates();
+      return;
+    } catch {
+      // Backend unreachable — fall through to full sidecar restart (Tauri only)
+    }
+
+    if (!window.__TAURI__) return;
+
     setChecking(true);
     setBackendReachable(false);
     if (sidecarRef.current) {
       try { await sidecarRef.current.kill(); } catch { /* ignore */ }
       sidecarRef.current = null;
     }
-    await new Promise((r) => window.setTimeout(r, 800));
+    await new Promise((r) => window.setTimeout(r, 1200));
     sidecarRef.current = await startBackendSidecar();
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 30; i++) {
       try {
         const payload = await fetchHealth();
         setHealth(payload);
         setBackendReachable(true);
         setChecking(false);
         void fetchCandidates();
+        void fetchTags();
+        void fetchCollections();
         void fetchSetupStatus().then(setSetupStatus);
         return;
       } catch {
@@ -228,7 +241,7 @@ export default function App() {
             style={{ width: sidebarWidth, minWidth: sidebarWidth }}
             className="min-h-0 rounded-2xl overflow-hidden shadow-panel glass shrink-0"
           >
-            <SidebarFilters onRestartBackend={window.__TAURI__ ? () => void restartBackend() : undefined} />
+            <SidebarFilters onRestartBackend={() => void restartBackend()} />
           </div>
           <DragHandle onDrag={(dx) => setSidebarWidth((w) => clamp(w + dx, 160, 420))} />
           <div className="min-h-0 flex-1 rounded-2xl overflow-hidden shadow-panel glass-light min-w-0">

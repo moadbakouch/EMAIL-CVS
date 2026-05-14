@@ -43,6 +43,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
   const deleteCollection = useCandidateStore((s) => s.deleteCollection);
   const deleteTag = useCandidateStore((s) => s.deleteTag);
   const [indexState, setIndexState] = useState<IndexState>("idle");
+  const [restarting, setRestarting] = useState(false);
   const { state: uploadState, upload } = useCvUpload();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -312,10 +313,18 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
         {onRestartBackend && (
           <button
             type="button"
-            onClick={onRestartBackend}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-line text-sm font-medium text-zinc-600 hover:bg-black/5 transition-colors"
+            disabled={restarting}
+            onClick={async () => {
+              setRestarting(true);
+              try { await Promise.resolve(onRestartBackend()); } catch { /* ignore */ }
+              setRestarting(false);
+            }}
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-line text-sm font-medium text-zinc-600 hover:bg-black/5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <Power className="h-4 w-4" /> Redémarrer le backend
+            {restarting
+              ? <><Loader2 className="h-4 w-4 animate-spin" /> Relance en cours…</>
+              : <><Power className="h-4 w-4" /> Redémarrer le backend</>
+            }
           </button>
         )}
         <SettingsPanel />

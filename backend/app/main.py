@@ -55,6 +55,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         tasks.append(asyncio.create_task(gmail_poll_loop(settings)))
 
     app.state.resume_queue = queue
+    app.state.worker_tasks = tasks
     try:
         yield
     finally:
