@@ -1,5 +1,5 @@
 import axios from "axios";
-import type { Candidate, CandidateFilters, CandidateListResponse, CandidateNote, Collection, HealthResponse, Tag, UserSettings } from "./types";
+import type { Candidate, CandidateFilters, CandidateListResponse, CandidateNote, Collection, HealthResponse, SetupStatus, Tag, UserSettings } from "./types";
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
@@ -188,4 +188,41 @@ export async function startGmailAuth(): Promise<{ auth_url: string }> {
 
 export async function disconnectGmail(): Promise<void> {
   await api.delete("/api/auth/google");
+}
+
+// Setup
+export async function fetchSetupStatus(): Promise<SetupStatus> {
+  const response = await api.get<SetupStatus>("/api/setup/status");
+  return response.data;
+}
+
+export function pullModelStream(
+  model: string,
+  onProgress: (data: { status?: string; completed?: number; total?: number; error?: string; done?: boolean }) => void,
+): () => void {
+  const ctrl = new AbortController();
+  fetch(`${API_BASE_URL}/api/setup/pull-model`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model }),
+    signal: ctrl.signal,
+  }).then(async (res) => {
+    const reader = res.body?.getReader();
+    const decoder = new TextDecoder();
+    if (!reader) return;
+    let buf = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() ?? "";
+      for (const line of lines) {
+        if (line.startsWith("data: ")) {
+          try { onProgress(JSON.parse(line.slice(6))); } catch { /* skip */ }
+        }
+      }
+    }
+  }).catch(() => { /* aborted or network error */ });
+  return () => ctrl.abort();
 }

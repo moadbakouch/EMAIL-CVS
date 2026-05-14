@@ -54,11 +54,12 @@ class WatcherRuntime:
 def _get_unprocessed_pdfs(resumes_dir: Path) -> list[Path]:
     from sqlalchemy import select
 
-    from app.models.schema import Candidate
+    from app.models.schema import Candidate, IngestedFile
 
     db: Session = SessionLocal()
     try:
         processed = set(db.scalars(select(Candidate.document_path)).all())
+        processed |= set(db.scalars(select(IngestedFile.path)).all())
     finally:
         db.close()
     return [p for p in sorted(resumes_dir.glob("*.pdf")) if str(p) not in processed]

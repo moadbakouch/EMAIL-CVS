@@ -1,0 +1,96 @@
+"""PyInstaller / portable entry-point.
+
+Must execute BEFORE any app module is imported so env-vars (OLLAMA_URL,
+EMAIL_CVS_DATA_DIR) are set before config.py reads them.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+
+# ---------------------------------------------------------------------------
+# 1. Portable data directory
+# ---------------------------------------------------------------------------
+
+def _data_dir() -> Path:
+    if env := os.getenv("EMAIL_CVS_DATA_DIR"):
+        return Path(env)
+    if getattr(sys, "frozen", False):
+        return Path.home() / "Library" / "Application Support" / "email-cvs"
+    return Path(__file__).parent / "local_data"
+
+
+DATA_DIR = _data_dir()
+os.environ["EMAIL_CVS_DATA_DIR"] = str(DATA_DIR)
+
+
+# ---------------------------------------------------------------------------
+# 2. Find bundled Ollama sidecar
+# ---------------------------------------------------------------------------
+
+def _find_ollama() -> Path | None:
+    if not getattr(sys, "frozen", False):
+        return None
+    # Tauri places all sidecars next to the main executable
+    exe_dir = Path(sys.executable).parent
+    for name in ("ollama-aarch64-apple-darwin", "ollama-x86_64-apple-darwin", "ollama"):
+        p = exe_dir / name
+        if p.exists():
+            return p
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 3. Start bundled Ollama in a background thread
+# ---------------------------------------------------------------------------
+
+_ollama_proc: subprocess.Popen | None = None  # type: ignore[type-arg]
+
+
+def _run_ollama(binary: Path, models_dir: Path) -> None:
+    global _ollama_proc
+    env = dict(os.environ)
+    env["OLLAMA_HOST"] = "127.0.0.1:11435"
+    env["OLLAMA_MODELS"] = str(models_dir)
+    _ollama_proc = subprocess.Popen(
+        [str(binary), "serve"],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    _ollama_proc.wait()
+
+
+def _wait_for_ollama(url: str, retries: int = 40) -> bool:
+    for _ in range(retries):
+        try:
+            urllib.request.urlopen(url, timeout=1)
+            return True
+        except (urllib.error.URLError, OSError):
+            time.sleep(0.5)
+    return False
+
+
+ollama_bin = _find_ollama()
+if ollama_bin is not None:
+    models_dir = DATA_DIR / "ollama_models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("OLLAMA_URL", "http://127.0.0.1:11435")
+    threading.Thread(target=_run_ollama, args=(ollama_bin, models_dir), daemon=True).start()
+    _wait_for_ollama("http://127.0.0.1:11435")
+
+
+# ---------------------------------------------------------------------------
+# 4. Run uvicorn (imports app.main here — AFTER env-vars are set)
+# ---------------------------------------------------------------------------
+
+import uvicorn  # noqa: E402
+
+uvicorn.run("app.main:app", host="127.0.0.1", port=8000, log_level="warning")

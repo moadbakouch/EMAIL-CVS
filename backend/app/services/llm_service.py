@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import re
+import time
 
 import requests
 
@@ -52,23 +54,57 @@ Texte du CV :
 """.strip()
 
 
+_GEMINI_MODEL = "gemini-2.0-flash"
+_GEMINI_MAX_RETRIES = 4
+
+
+def _gemini_retry_delay(exc: Exception) -> float | None:
+    """Return seconds to wait before retrying a 429, or None if not retryable."""
+    msg = str(exc)
+    if "429" not in msg and "quota" not in msg.lower() and "rate" not in msg.lower():
+        return None
+    # Daily quota is gone — no point retrying, must wait until reset
+    if "PerDay" in msg or "PerDayPer" in msg:
+        return None
+    # "Please retry in 51.68s" — most reliable source in the error message
+    m = re.search(r"retry in (\d+(?:\.\d+)?)\s*s", msg, re.IGNORECASE)
+    if m:
+        return float(m.group(1)) + 2
+    # Fall back to proto field: "retry_delay { seconds: 51 }"
+    m = re.search(r"retry_delay\s*\{[^}]*seconds:\s*(\d+)", msg, re.IGNORECASE | re.DOTALL)
+    if m:
+        return float(m.group(1)) + 2
+    return 65.0
+
+
 def _extract_with_gemini(resume_text: str, api_key: str) -> CandidateExtract:
     import google.generativeai as genai
     genai.configure(api_key=api_key)
     model = genai.GenerativeModel(
-        "gemini-1.5-pro",
+        _GEMINI_MODEL,
         system_instruction="You extract structured candidate data from resumes. Return only valid JSON, no prose.",
     )
-    response = model.generate_content(
-        build_extraction_prompt(resume_text),
-        generation_config=genai.GenerationConfig(
-            temperature=0.0,
-            response_mime_type="application/json",
-        ),
-    )
-    raw = response.text or ""
-    parsed = parse_json_object(raw)
-    return CandidateExtract.model_validate(parsed)
+    last_exc: Exception | None = None
+    for attempt in range(_GEMINI_MAX_RETRIES):
+        try:
+            response = model.generate_content(
+                build_extraction_prompt(resume_text),
+                generation_config=genai.GenerationConfig(
+                    temperature=0.0,
+                    response_mime_type="application/json",
+                ),
+            )
+            raw = response.text or ""
+            parsed = parse_json_object(raw)
+            return CandidateExtract.model_validate(parsed)
+        except Exception as exc:
+            last_exc = exc
+            wait = _gemini_retry_delay(exc)
+            if wait is None or attempt == _GEMINI_MAX_RETRIES - 1:
+                raise
+            logger.warning("Gemini rate-limited, retrying in %.0fs (attempt %d/%d)", wait, attempt + 1, _GEMINI_MAX_RETRIES)
+            time.sleep(wait)
+    raise last_exc  # type: ignore[misc]
 
 
 def _extract_with_ollama(resume_text: str) -> CandidateExtract:

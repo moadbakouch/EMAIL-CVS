@@ -6,7 +6,13 @@ from typing import Any
 
 import lancedb
 import pyarrow as pa
-from sentence_transformers import SentenceTransformer
+
+try:
+    from sentence_transformers import SentenceTransformer as _SentenceTransformer
+    _EMBEDDINGS_AVAILABLE = True
+except ImportError:
+    _EMBEDDINGS_AVAILABLE = False
+    _SentenceTransformer = None  # type: ignore[assignment,misc]
 
 from app.config import get_settings
 from app.models.schema import Candidate
@@ -28,11 +34,13 @@ def _schema() -> pa.Schema:
 
 
 @lru_cache(maxsize=1)
-def get_embedding_model() -> SentenceTransformer | None:
+def get_embedding_model() -> object | None:
+    if not _EMBEDDINGS_AVAILABLE:
+        return None
     if not settings.load_embedding_model:
         return None
     try:
-        return SentenceTransformer(settings.embedding_model)
+        return _SentenceTransformer(settings.embedding_model)
     except Exception:
         logger.exception("Failed to load embedding model %s", settings.embedding_model)
         return None

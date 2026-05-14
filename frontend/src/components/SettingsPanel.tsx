@@ -109,7 +109,7 @@ export function SettingsPanel() {
           <div className="mb-5 flex items-center gap-2 rounded border border-line bg-zinc-50 px-3 py-2 text-sm">
             <span className={`h-2 w-2 rounded-full ${provider === "gemini" ? "bg-green-500" : "bg-zinc-400"}`} />
             <span className="text-zinc-700">
-              {provider === "gemini" ? "Utilise Gemini 1.5 Pro" : "Utilise Ollama en local"}
+              {provider === "gemini" ? "Utilise Gemini 2.0 Flash" : "Utilise Ollama en local"}
             </span>
           </div>
 

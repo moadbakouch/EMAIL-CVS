@@ -17,8 +17,17 @@ class RejectedDocument(Exception):
     """Raised when a PDF does not pass the CV classification gate."""
 
 
+def _open_pdf(file_path: Path) -> fitz.Document:
+    try:
+        doc = fitz.open(file_path)
+    except Exception as exc:
+        move_to_rejected(file_path)
+        raise RejectedDocument(f"Cannot open as PDF: {file_path.name}") from exc
+    return doc
+
+
 def extract_first_page_text(file_path: Path) -> str:
-    with fitz.open(file_path) as document:
+    with _open_pdf(file_path) as document:
         if document.page_count == 0:
             return ""
         return document[0].get_text()
@@ -26,7 +35,7 @@ def extract_first_page_text(file_path: Path) -> str:
 
 def extract_full_text(file_path: Path, max_words: int = 3000) -> str:
     text_parts: list[str] = []
-    with fitz.open(file_path) as document:
+    with _open_pdf(file_path) as document:
         for page in document:
             text_parts.append(page.get_text())
     return trim_to_words("\n".join(text_parts), max_words=max_words)

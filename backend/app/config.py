@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -9,7 +10,17 @@ from dotenv import load_dotenv
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-LOCAL_DATA_DIR = BACKEND_DIR / "local_data"
+
+
+def _data_dir() -> Path:
+    if env := os.getenv("EMAIL_CVS_DATA_DIR"):
+        return Path(env)
+    if getattr(sys, "frozen", False):
+        return Path.home() / "Library" / "Application Support" / "email-cvs"
+    return BACKEND_DIR / "local_data"
+
+
+LOCAL_DATA_DIR = _data_dir()
 RESUMES_DIR = LOCAL_DATA_DIR / "resumes"
 REJECTED_PDFS_DIR = LOCAL_DATA_DIR / "rejected_pdfs"
 DB_DIR = LOCAL_DATA_DIR / "db"

@@ -88,6 +88,13 @@ export const STATUS_CONFIG: Record<string, { bg: string; text: string; dot: stri
 
 export const ALL_STATUSES = ["new", "reviewed", "shortlisted", "presented", "archived"] as const;
 
+export interface SetupStatus {
+  needs_setup: boolean;
+  ollama_ready: boolean;
+  models: string[];
+  gemini_configured: boolean;
+}
+
 export const TAG_PALETTE = [
   "#6366f1", "#8b5cf6", "#ec4899", "#f43f5e",
   "#f97316", "#eab308", "#22c55e", "#06b6d4",
