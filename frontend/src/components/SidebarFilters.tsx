@@ -70,7 +70,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
       <div className="flex h-14 items-center justify-between border-b border-line/60 px-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Filter className="h-4 w-4 text-brand-700" />
-          Filters
+          Filtres
           {activeFilterCount > 0 && (
             <span className="rounded-full bg-brand-700 px-1.5 py-0.5 text-xs font-semibold text-white leading-none">
               {activeFilterCount}

@@ -89,7 +89,7 @@ export function SettingsPanel() {
           className="flex h-10 w-full items-center justify-center gap-2 border border-line text-sm font-medium text-zinc-600 hover:bg-zinc-50"
         >
           <Settings className="h-4 w-4" />
-          Settings
+          Paramètres
         </button>
       </Dialog.Trigger>
 
@@ -97,7 +97,7 @@ export function SettingsPanel() {
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/20 backdrop-blur-md" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-line/50 bg-white/92 backdrop-blur-3xl p-6 shadow-float focus:outline-none">
           <div className="mb-5 flex items-center justify-between">
-            <Dialog.Title className="text-base font-semibold">Settings</Dialog.Title>
+            <Dialog.Title className="text-base font-semibold">Paramètres</Dialog.Title>
             <Dialog.Close asChild>
               <button type="button" className="grid h-7 w-7 place-items-center text-zinc-500 hover:text-zinc-800">
                 <X className="h-4 w-4" />
@@ -109,38 +109,38 @@ export function SettingsPanel() {
           <div className="mb-5 flex items-center gap-2 rounded border border-line bg-zinc-50 px-3 py-2 text-sm">
             <span className={`h-2 w-2 rounded-full ${provider === "gemini" ? "bg-green-500" : "bg-zinc-400"}`} />
             <span className="text-zinc-700">
-              {provider === "gemini" ? "Using Gemini 1.5 Pro" : "Using local Ollama"}
+              {provider === "gemini" ? "Utilise Gemini 1.5 Pro" : "Utilise Ollama en local"}
             </span>
           </div>
 
           {/* Gemini key section */}
           <div className="space-y-2">
             <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-              Gemini API Key
+              Clé API Gemini
             </label>
             {settings?.gemini_api_key && (
               <p className="text-xs text-zinc-500">
-                Current: <span className="font-mono">{settings.gemini_api_key}</span>
+                Actuelle : <span className="font-mono">{settings.gemini_api_key}</span>
               </p>
             )}
             <input
               type="password"
               value={keyInput}
               onChange={(e) => setKeyInput(e.target.value)}
-              placeholder={settings?.gemini_api_key ? "Enter new key to replace…" : "AIza…"}
+              placeholder={settings?.gemini_api_key ? "Nouvelle clé pour remplacer…" : "AIza…"}
               className="h-10 w-full rounded-xl border border-line/60 bg-white/70 px-3 text-sm font-mono outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-500/30 transition-all"
             />
             <p className="text-xs text-zinc-400">
-              Get your key at{" "}
+              Obtenez votre clé sur{" "}
               <span className="font-medium text-zinc-600">aistudio.google.com/apikey</span>.
-              When set, CVs are extracted with Gemini 1.5 Pro instead of Ollama.
+              Avec cette clé, les CVs sont traités par Gemini 1.5 Pro au lieu d'Ollama.
             </p>
           </div>
 
           {/* Font size section */}
           <div className="mt-5 space-y-2 border-t border-line pt-5">
             <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500 flex items-center gap-1.5">
-              <Type className="h-3.5 w-3.5" /> Text Size
+              <Type className="h-3.5 w-3.5" /> Taille du texte
             </label>
             <div className="flex gap-1">
               {(["small", "medium", "large"] as const).map((size) => (
@@ -148,14 +148,14 @@ export function SettingsPanel() {
                   key={size}
                   type="button"
                   onClick={() => setFontSize(size)}
-                  className={`flex-1 rounded-xl border py-1.5 text-sm transition-colors capitalize ${
+                  className={`flex-1 rounded-xl border py-1.5 text-sm transition-colors ${
                     fontSize === size
                       ? "border-brand-700 bg-brand-50 text-brand-700 font-medium"
                       : "border-line text-zinc-600 hover:bg-zinc-50"
                   }`}
                   style={{ fontSize: size === "small" ? "12px" : size === "large" ? "15px" : "13px" }}
                 >
-                  {size === "small" ? "Small" : size === "medium" ? "Medium" : "Large"}
+                  {size === "small" ? "Petite" : size === "medium" ? "Moyenne" : "Grande"}
                 </button>
               ))}
             </div>
@@ -164,7 +164,7 @@ export function SettingsPanel() {
           {/* Gmail section */}
           <div className="mt-5 space-y-2 border-t border-line pt-5">
             <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-              Email Source
+              Source d'e-mails
             </label>
             {settings?.gmail_connected ? (
               <div className="flex items-center justify-between rounded border border-line bg-zinc-50 px-3 py-2">
@@ -177,7 +177,7 @@ export function SettingsPanel() {
                   onClick={() => void handleDisconnectGmail()}
                   className="text-xs text-zinc-500 hover:text-signal-red"
                 >
-                  Disconnect
+                  Déconnecter
                 </button>
               </div>
             ) : (
@@ -188,13 +188,13 @@ export function SettingsPanel() {
                 className="flex h-10 w-full items-center justify-center gap-2 border border-line text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Mail className="h-4 w-4" />
-                {gmailConnecting ? "Waiting for Google…" : "Connect Gmail Account"}
+                {gmailConnecting ? "En attente de Google…" : "Connecter un compte Gmail"}
               </button>
             )}
             <p className="text-xs text-zinc-400">
-              Polls your inbox every 10 min for emails with PDF attachments. Requires{" "}
-              <span className="font-medium text-zinc-600">GOOGLE_CLIENT_ID</span> and{" "}
-              <span className="font-medium text-zinc-600">GOOGLE_CLIENT_SECRET</span> in .env.
+              Vérifie votre boîte toutes les 10 min pour les e-mails avec pièces jointes PDF. Nécessite{" "}
+              <span className="font-medium text-zinc-600">GOOGLE_CLIENT_ID</span> et{" "}
+              <span className="font-medium text-zinc-600">GOOGLE_CLIENT_SECRET</span> dans .env.
             </p>
           </div>
 
@@ -205,13 +205,13 @@ export function SettingsPanel() {
                 onClick={() => { setKeyInput(""); void saveSettings(null, fontSize).then((s) => { setSettings(s); applyFontSize(fontSize); }); }}
                 className="text-xs text-zinc-500 hover:text-signal-red"
               >
-                Remove key (switch to Ollama)
+                Supprimer la clé (utiliser Ollama)
               </button>
             )}
             <div className="ml-auto flex items-center gap-2">
               {saved && (
                 <span className="flex items-center gap-1 text-xs text-green-600">
-                  <Check className="h-3.5 w-3.5" /> Saved
+                  <Check className="h-3.5 w-3.5" /> Enregistré
                 </span>
               )}
               <button
@@ -220,7 +220,7 @@ export function SettingsPanel() {
                 disabled={saving || (!keyInput.trim() && fontSize === (settings?.font_size ?? "medium"))}
                 className="flex h-9 items-center gap-2 border border-brand-700 px-4 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {saving ? "Saving…" : "Save"}
+                {saving ? "Enregistrement…" : "Enregistrer"}
               </button>
             </div>
           </div>

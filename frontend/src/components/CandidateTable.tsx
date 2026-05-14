@@ -35,7 +35,7 @@ function fullName(c: Candidate): string {
 }
 
 function latestTitle(c: Candidate): string {
-  return c.work_history[0]?.job_title ?? c.seniority_level ?? "Unspecified";
+  return c.work_history[0]?.job_title ?? c.seniority_level ?? "Non renseigné";
 }
 
 function matchesSearch(c: Candidate, q: string): boolean {
@@ -178,7 +178,7 @@ export function CandidateTable() {
           return (
             <div className="min-w-0">
               <div className="truncate font-medium">{fullName(c)}</div>
-              <div className="truncate text-xs text-zinc-500">{c.email ?? "No email"}</div>
+              <div className="truncate text-xs text-zinc-500">{c.email ?? "Sans e-mail"}</div>
             </div>
           );
         },
@@ -213,7 +213,7 @@ export function CandidateTable() {
       },
       {
         id: "location",
-        header: "Location",
+        header: "Lieu",
         accessorFn: (c) => c.location ?? "",
         cell: ({ row }) => (
           <span className="flex min-w-0 items-center gap-1 truncate text-zinc-700">
@@ -224,7 +224,7 @@ export function CandidateTable() {
       },
       {
         id: "tags",
-        header: "Tags",
+        header: "Étiquettes",
         enableSorting: false,
         accessorFn: (c) => c.tags.map((t) => t.name).join(", "),
         cell: ({ row }) => {
@@ -310,7 +310,7 @@ export function CandidateTable() {
         {/* Column visibility */}
         <Popover.Root>
           <Popover.Trigger asChild>
-            <button type="button" className="grid h-8 w-8 place-items-center rounded-xl border border-line/60 text-zinc-500 hover:bg-black/5 transition-colors" title="Toggle columns">
+            <button type="button" className="grid h-8 w-8 place-items-center rounded-xl border border-line/60 text-zinc-500 hover:bg-black/5 transition-colors" title="Colonnes visibles">
               <Columns3 className="h-4 w-4" />
             </button>
           </Popover.Trigger>
@@ -323,7 +323,7 @@ export function CandidateTable() {
                   onChange={() => toggleCol(id)}
                   className="accent-brand-700"
                 />
-                {id === "experience" ? "Exp" : id}
+                {id === "status" ? "Statut" : id === "title" ? "Poste" : id === "experience" ? "Exp" : id === "location" ? "Lieu" : "Étiquettes"}
               </label>
             ))}
           </Popover.Content>
@@ -334,7 +334,7 @@ export function CandidateTable() {
           type="button"
           onClick={() => void exportCurrent()}
           className="grid h-8 w-8 place-items-center rounded-xl border border-line/60 text-zinc-500 hover:bg-black/5 transition-colors"
-          title="Export to CSV"
+          title="Exporter en CSV"
         >
           <Download className="h-4 w-4" />
         </button>
@@ -359,7 +359,7 @@ export function CandidateTable() {
       {isDragOver && (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-brand-50/95 backdrop-blur-sm">
           <Upload className="mb-3 h-10 w-10 text-brand-700" />
-          <p className="text-base font-semibold text-brand-800">Drop PDFs to add CVs</p>
+          <p className="text-base font-semibold text-brand-800">Déposez des PDFs pour ajouter des CVs</p>
           <p className="mt-1 text-sm text-brand-700">They&apos;ll be indexed automatically</p>
         </div>
       )}
@@ -421,15 +421,15 @@ export function CandidateTable() {
               {searchQuery ? (
                 <>
                   <Search className="mx-auto mb-3 h-8 w-8 text-zinc-300" />
-                  <p className="text-sm font-medium text-zinc-700">No results for &ldquo;{searchQuery}&rdquo;</p>
-                  <p className="mt-1 text-sm text-zinc-500">Try a different search term or clear filters.</p>
+                  <p className="text-sm font-medium text-zinc-700">Aucun résultat pour &ldquo;{searchQuery}&rdquo;</p>
+                  <p className="mt-1 text-sm text-zinc-500">Essayez un autre terme ou réinitialisez les filtres.</p>
                 </>
               ) : (
                 <>
                   <Upload className="mx-auto mb-3 h-8 w-8 text-zinc-400" />
-                  <p className="text-sm font-medium text-zinc-700">No candidates yet</p>
+                  <p className="text-sm font-medium text-zinc-700">Aucun candidat pour l'instant</p>
                   <p className="mt-1 text-sm text-zinc-500">
-                    Drop PDF CVs here, or click <span className="font-medium text-brand-700">Add CVs</span> in the sidebar.
+                    Déposez des CVs ici, ou cliquez <span className="font-medium text-brand-700">Ajouter des CVs</span> dans la barre latérale.
                   </p>
                 </>
               )}
@@ -453,7 +453,7 @@ function RowMenu({
   onDeletePermanent: () => void;
 }) {
   function confirmDelete() {
-    if (window.confirm(`Permanently delete ${[candidate.first_name, candidate.last_name].filter(Boolean).join(" ") || "this candidate"}? This cannot be undone.`)) {
+    if (window.confirm(`Supprimer définitivement ${[candidate.first_name, candidate.last_name].filter(Boolean).join(" ") || "ce candidat"} ? Cette action est irréversible.`)) {
       onDeletePermanent();
     }
   }
@@ -482,7 +482,7 @@ function RowMenu({
             className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 focus:outline-none"
           >
             <UserRound className="h-3.5 w-3.5 text-zinc-400" />
-            Open profile
+            Voir le profil
           </DropdownMenu.Item>
           {candidate.email && (
             <DropdownMenu.Item
@@ -490,7 +490,7 @@ function RowMenu({
               className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 focus:outline-none"
             >
               <Copy className="h-3.5 w-3.5 text-zinc-400" />
-              Copy email
+              Copier l'e-mail
             </DropdownMenu.Item>
           )}
           <DropdownMenu.Item
@@ -503,7 +503,7 @@ function RowMenu({
             className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 focus:outline-none"
           >
             <Tag className="h-3.5 w-3.5 text-zinc-400" />
-            Copy row data
+            Copier les données
           </DropdownMenu.Item>
           <DropdownMenu.Separator className="my-1 border-t border-line" />
           <DropdownMenu.Item
@@ -511,14 +511,14 @@ function RowMenu({
             className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-50 focus:outline-none"
           >
             <Trash2 className="h-3.5 w-3.5 text-zinc-400" />
-            Move to bin
+            Mettre à la corbeille
           </DropdownMenu.Item>
           <DropdownMenu.Item
             onSelect={confirmDelete}
             className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm text-signal-red hover:bg-red-50 focus:outline-none"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            Delete permanently
+            Supprimer définitivement
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

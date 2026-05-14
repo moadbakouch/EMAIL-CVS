@@ -46,22 +46,22 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const actions: Action[] = useMemo(() => [
     {
       id: "reset-filters",
-      label: "Reset filters",
-      description: "Clear all active filters",
+      label: "Réinitialiser les filtres",
+      description: "Effacer tous les filtres actifs",
       icon: <RotateCcw className="h-4 w-4" />,
       run: () => { resetFilters(); onClose(); },
     },
     {
       id: "export",
-      label: "Export to CSV",
-      description: "Download current candidate list",
+      label: "Exporter en CSV",
+      description: "Télécharger la liste actuelle",
       icon: <Download className="h-4 w-4" />,
       run: async () => { await exportCurrent(); onClose(); },
     },
     {
       id: "scan",
-      label: "Scan folder",
-      description: "Queue unprocessed CVs for indexing",
+      label: "Scanner le dossier",
+      description: "Mettre en file d'attente les CVs non indexés",
       icon: scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />,
       run: async () => {
         setScanning(true);
@@ -135,7 +135,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search candidates or type a command…"
+              placeholder="Rechercher des candidats ou une commande…"
               className="flex-1 bg-transparent text-sm focus:outline-none placeholder-zinc-400"
             />
             <kbd className="shrink-0 rounded border border-line px-1.5 py-0.5 text-xs text-zinc-400">Esc</kbd>
@@ -143,7 +143,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
           <div ref={listRef} className="max-h-80 overflow-y-auto py-1">
             {items.length === 0 && (
-              <p className="px-4 py-6 text-center text-sm text-zinc-500">No results</p>
+              <p className="px-4 py-6 text-center text-sm text-zinc-500">Aucun résultat</p>
             )}
             {!query && (
               <p className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-zinc-400">Actions</p>
@@ -172,7 +172,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
             {filteredCandidates.length > 0 && (
               <p className="mt-1 px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-400 border-t border-line">
-                Candidates
+                Candidats
               </p>
             )}
             {filteredCandidates.map((c, i) => {
@@ -200,9 +200,9 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           </div>
 
           <div className="border-t border-line px-4 py-2 flex items-center gap-4 text-xs text-zinc-400">
-            <span><kbd className="border border-line rounded px-1">↑↓</kbd> navigate</span>
-            <span><kbd className="border border-line rounded px-1">↵</kbd> select</span>
-            <span><kbd className="border border-line rounded px-1">Esc</kbd> close</span>
+            <span><kbd className="border border-line rounded px-1">↑↓</kbd> naviguer</span>
+            <span><kbd className="border border-line rounded px-1">↵</kbd> sélectionner</span>
+            <span><kbd className="border border-line rounded px-1">Esc</kbd> fermer</span>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
