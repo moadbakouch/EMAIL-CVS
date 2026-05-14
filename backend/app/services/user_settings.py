@@ -26,3 +26,36 @@ def save(data: dict[str, str]) -> None:
 
 def get_gemini_key() -> str | None:
     return load().get("gemini_api_key") or None
+
+
+def get_gmail_credentials() -> dict | None:
+    data = load()
+    if not data.get("gmail_refresh_token"):
+        return None
+    return {
+        "access_token": data.get("gmail_access_token"),
+        "refresh_token": data.get("gmail_refresh_token"),
+        "token_expiry": data.get("gmail_token_expiry"),
+        "user_email": data.get("gmail_user_email"),
+    }
+
+
+def save_gmail_credentials(
+    access_token: str,
+    refresh_token: str,
+    token_expiry: str,
+    user_email: str,
+) -> None:
+    save({
+        "gmail_access_token": access_token,
+        "gmail_refresh_token": refresh_token,
+        "gmail_token_expiry": token_expiry,
+        "gmail_user_email": user_email,
+    })
+
+
+def clear_gmail_credentials() -> None:
+    data = load()
+    for key in ("gmail_access_token", "gmail_refresh_token", "gmail_token_expiry", "gmail_user_email"):
+        data.pop(key, None)
+    _SETTINGS_FILE.write_text(json.dumps(data, indent=2))

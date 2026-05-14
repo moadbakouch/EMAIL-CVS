@@ -2,11 +2,14 @@ import { create } from "zustand";
 import { fetchCandidates, fetchSimilarCandidates } from "../lib/api";
 import type { Candidate, CandidateFilters } from "../lib/types";
 
+export type ViewMode = "list" | "profile";
+
 interface CandidateState {
   candidates: Candidate[];
   skills: string[];
   filters: CandidateFilters;
   selectedCandidateId: string | null;
+  viewMode: ViewMode;
   loading: boolean;
   error: string | null;
   fetchCandidates: () => Promise<void>;
@@ -14,6 +17,8 @@ interface CandidateState {
   setExperienceRange: (range: [number, number]) => void;
   toggleSkill: (skill: string) => void;
   setSelectedCandidateId: (candidateId: string | null) => void;
+  openProfile: (candidateId: string) => void;
+  closeProfile: () => void;
 }
 
 export const useCandidateStore = create<CandidateState>((set, get) => ({
@@ -25,6 +30,7 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
     selectedSkills: [],
   },
   selectedCandidateId: null,
+  viewMode: "list",
   loading: false,
   error: null,
   fetchCandidates: async () => {
@@ -89,4 +95,6 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
       };
     }),
   setSelectedCandidateId: (candidateId) => set({ selectedCandidateId: candidateId }),
+  openProfile: (candidateId) => set({ selectedCandidateId: candidateId, viewMode: "profile" }),
+  closeProfile: () => set({ viewMode: "list" }),
 }));

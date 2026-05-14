@@ -1,0 +1,337 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Document, Page, pdfjs } from "react-pdf";
+import {
+  ArrowLeft,
+  Briefcase,
+  GitCompareArrows,
+  Mail,
+  MapPin,
+  Phone,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { documentUrl } from "../lib/api";
+import { useCandidateStore } from "../stores/useCandidateStore";
+import type { Candidate } from "../lib/types";
+import "react-pdf/dist/Page/AnnotationLayer.css";
+import "react-pdf/dist/Page/TextLayer.css";
+
+pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+  "pdfjs-dist/build/pdf.worker.min.mjs",
+  import.meta.url,
+).toString();
+
+type Tab = "overview" | "history";
+
+function fullName(c: Candidate): string {
+  const name = [c.first_name, c.last_name].filter(Boolean).join(" ");
+  return name || c.email || "Unknown candidate";
+}
+
+function formatDate(value: string | null): string {
+  if (!value) return "Present";
+  return new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" }).format(new Date(value));
+}
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildSummary(c: Candidate): string {
+  const role = c.work_history[0]?.job_title ?? c.seniority_level ?? "Consultant";
+  const years = c.years_of_experience != null ? `${c.years_of_experience} years of experience` : "broad experience";
+  const company = c.work_history[0]?.company_name ? ` at ${c.work_history[0].company_name}` : "";
+  const location = c.location ? ` Based in ${c.location}.` : "";
+  const topSkills = c.skills.slice(0, 4).map((s) => s.name);
+  const skillLine = topSkills.length ? ` Strong in ${topSkills.join(", ")}.` : "";
+  return `${role} with ${years}, most recently${company}.${location}${skillLine}`;
+}
+
+export function ConsultantProfile() {
+  const candidates = useCandidateStore((s) => s.candidates);
+  const selectedCandidateId = useCandidateStore((s) => s.selectedCandidateId);
+  const findSimilar = useCandidateStore((s) => s.findSimilar);
+  const closeProfile = useCandidateStore((s) => s.closeProfile);
+
+  const candidate = candidates.find((c) => c.id === selectedCandidateId) ?? null;
+  const [tab, setTab] = useState<Tab>("overview");
+  const [highlightTerm, setHighlightTerm] = useState<string | null>(null);
+  const [numPages, setNumPages] = useState(0);
+  const pdfContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setHighlightTerm(null);
+    setTab("overview");
+    if (pdfContainerRef.current) pdfContainerRef.current.scrollTop = 0;
+  }, [selectedCandidateId]);
+
+  // After render, scroll to the first highlighted mark in the PDF
+  useEffect(() => {
+    if (!highlightTerm || !pdfContainerRef.current) return;
+    const id = window.setTimeout(() => {
+      const mark = pdfContainerRef.current?.querySelector<HTMLElement>("mark[data-cv-hit]");
+      if (mark) mark.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 250);
+    return () => window.clearTimeout(id);
+  }, [highlightTerm, numPages]);
+
+  const textRenderer = useMemo(() => {
+    if (!highlightTerm) return undefined;
+    const pattern = new RegExp(`(${escapeRegex(highlightTerm)})`, "gi");
+    return ({ str }: { str: string }) =>
+      str.replace(pattern, '<mark data-cv-hit class="cv-highlight">$1</mark>');
+  }, [highlightTerm]);
+
+  if (!candidate) {
+    return (
+      <div className="grid h-full place-items-center bg-white text-sm text-zinc-500">
+        <div className="flex flex-col items-center gap-3">
+          <span>No candidate selected.</span>
+          <button
+            type="button"
+            onClick={closeProfile}
+            className="border border-line px-3 py-1.5 text-sm hover:bg-zinc-50"
+          >
+            Back to list
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const summary = buildSummary(candidate);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-white">
+      {/* Header bar */}
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-line px-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={closeProfile}
+            className="grid h-8 w-8 place-items-center border border-line text-zinc-700 hover:bg-zinc-50"
+            aria-label="Back to list"
+            title="Back to list"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-semibold">{fullName(candidate)}</h1>
+            <p className="truncate text-xs text-zinc-500">
+              {candidate.work_history[0]?.job_title ?? candidate.seniority_level ?? "Seniority unknown"}
+              {candidate.years_of_experience != null ? ` · ${candidate.years_of_experience} yrs` : ""}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              await findSimilar();
+              closeProfile();
+            }}
+            className="flex h-8 items-center gap-2 border border-line px-3 text-sm text-zinc-700 hover:bg-zinc-50"
+            title="Find similar candidates, returns to list"
+          >
+            <GitCompareArrows className="h-4 w-4" />
+            Find similar
+          </button>
+        </div>
+      </header>
+
+      {/* Tabs */}
+      <nav className="flex shrink-0 items-center gap-1 border-b border-line bg-zinc-50 px-4">
+        {[
+          { id: "overview" as const, label: "Overview" },
+          { id: "history" as const, label: "Work History" },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`relative h-10 px-4 text-sm font-medium transition-colors ${
+              tab === t.id ? "text-brand-700" : "text-zinc-600 hover:text-zinc-900"
+            }`}
+          >
+            {t.label}
+            {tab === t.id && <span className="absolute inset-x-3 -bottom-px h-0.5 bg-brand-700" />}
+          </button>
+        ))}
+      </nav>
+
+      {/* Split view */}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(360px,1fr)_minmax(480px,1.4fr)] overflow-hidden max-xl:grid-cols-1 max-xl:grid-rows-[minmax(0,1fr)_minmax(0,1fr)]">
+        {/* Left: intelligence */}
+        <section className="min-h-0 overflow-y-auto border-r border-line">
+          {tab === "overview" ? (
+            <OverviewPane
+              candidate={candidate}
+              summary={summary}
+              highlightTerm={highlightTerm}
+              onHighlight={setHighlightTerm}
+            />
+          ) : (
+            <HistoryPane candidate={candidate} />
+          )}
+        </section>
+
+        {/* Right: PDF */}
+        <section className="flex min-h-0 flex-col bg-zinc-100">
+          {highlightTerm && (
+            <div className="flex shrink-0 items-center justify-between border-b border-line bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
+              <span>
+                Highlighting <span className="font-mono font-semibold">{highlightTerm}</span> in CV
+              </span>
+              <button
+                type="button"
+                onClick={() => setHighlightTerm(null)}
+                className="grid h-5 w-5 place-items-center text-amber-700 hover:text-amber-900"
+                aria-label="Clear highlight"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+          <div ref={pdfContainerRef} className="min-h-0 flex-1 overflow-auto p-4">
+            <Document
+              file={documentUrl(candidate.document_path)}
+              onLoadSuccess={({ numPages: n }) => setNumPages(n)}
+              loading={<div className="p-4 text-sm text-zinc-500">Loading PDF…</div>}
+              error={<div className="p-4 text-sm text-signal-red">PDF unavailable</div>}
+              className="space-y-3"
+            >
+              {Array.from({ length: numPages }, (_, i) => (
+                <div key={i + 1} className="border border-line bg-white shadow-sm">
+                  <Page
+                    pageNumber={i + 1}
+                    width={580}
+                    customTextRenderer={textRenderer}
+                    renderAnnotationLayer={false}
+                  />
+                </div>
+              ))}
+            </Document>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function OverviewPane({
+  candidate,
+  summary,
+  highlightTerm,
+  onHighlight,
+}: {
+  candidate: Candidate;
+  summary: string;
+  highlightTerm: string | null;
+  onHighlight: (term: string | null) => void;
+}) {
+  return (
+    <div className="space-y-6 p-6">
+      {/* AI Summary */}
+      <div className="border border-brand-100 bg-brand-50/50 p-4">
+        <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-700">
+          <Sparkles className="h-3.5 w-3.5" />
+          AI Executive Summary
+        </div>
+        <p className="text-sm leading-relaxed text-zinc-800">{summary}</p>
+      </div>
+
+      {/* Contact strip */}
+      <div className="grid grid-cols-2 gap-3 text-sm">
+        <ContactRow icon={<Mail className="h-3.5 w-3.5" />} value={candidate.email} />
+        <ContactRow icon={<Phone className="h-3.5 w-3.5" />} value={candidate.phone} />
+        <ContactRow icon={<MapPin className="h-3.5 w-3.5" />} value={candidate.location} />
+        <ContactRow
+          icon={<Briefcase className="h-3.5 w-3.5" />}
+          value={candidate.years_of_experience != null ? `${candidate.years_of_experience} yrs experience` : null}
+        />
+      </div>
+
+      {/* Skills */}
+      <div>
+        <div className="mb-2 flex items-baseline justify-between">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Skills</h3>
+          <span className="text-[11px] text-zinc-400">Click a tag to find it in the CV</span>
+        </div>
+        {candidate.skills.length === 0 ? (
+          <p className="text-sm text-zinc-500">No skills extracted.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {candidate.skills.map((s) => {
+              const active = highlightTerm?.toLowerCase() === s.name.toLowerCase();
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => onHighlight(active ? null : s.name)}
+                  className={`border px-2 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? "border-amber-400 bg-amber-100 text-amber-900"
+                      : "border-brand-100 bg-brand-50 text-brand-700 hover:border-brand-200 hover:bg-brand-100"
+                  }`}
+                >
+                  {s.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Current role */}
+      {candidate.work_history[0] && (
+        <div>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Current Role</h3>
+          <div className="border-l-2 border-brand-200 pl-3">
+            <div className="text-sm font-medium">{candidate.work_history[0].job_title ?? "Untitled role"}</div>
+            <div className="text-sm text-zinc-600">{candidate.work_history[0].company_name ?? "Unknown company"}</div>
+            <div className="text-xs text-zinc-500">
+              {formatDate(candidate.work_history[0].start_date)} – {formatDate(candidate.work_history[0].end_date)}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HistoryPane({ candidate }: { candidate: Candidate }) {
+  if (candidate.work_history.length === 0) {
+    return <div className="p-6 text-sm text-zinc-500">No work history extracted.</div>;
+  }
+  return (
+    <div className="p-6">
+      <h3 className="mb-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+        Work History · {candidate.work_history.length} role{candidate.work_history.length === 1 ? "" : "s"}
+      </h3>
+      <ol className="relative space-y-5 border-l-2 border-line pl-5">
+        {candidate.work_history.map((item) => (
+          <li key={item.id} className="relative">
+            <span className="absolute -left-[26px] top-1.5 grid h-3 w-3 place-items-center rounded-full border-2 border-brand-200 bg-white">
+              <span className="h-1.5 w-1.5 rounded-full bg-brand-600" />
+            </span>
+            <div className="text-sm font-medium">{item.job_title ?? "Untitled role"}</div>
+            <div className="text-sm text-zinc-600">{item.company_name ?? "Unknown company"}</div>
+            <div className="text-xs text-zinc-500">
+              {formatDate(item.start_date)} – {formatDate(item.end_date)}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function ContactRow({ icon, value }: { icon: React.ReactNode; value: string | null }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-zinc-700">
+      <span className="text-zinc-400">{icon}</span>
+      <span className="truncate">{value ?? <span className="text-zinc-400">—</span>}</span>
+    </div>
+  );
+}

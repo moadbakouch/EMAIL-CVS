@@ -38,6 +38,8 @@ class Settings:
     enable_imap: bool
     enable_watcher: bool
     load_embedding_model: bool
+    google_client_id: str | None
+    google_client_secret: str | None
 
 
 def ensure_local_dirs() -> None:
@@ -63,4 +65,6 @@ def get_settings() -> Settings:
         enable_imap=os.getenv("ENABLE_IMAP", "false").lower() == "true",
         enable_watcher=os.getenv("ENABLE_WATCHER", "true").lower() == "true",
         load_embedding_model=os.getenv("LOAD_EMBEDDING_MODEL", "true").lower() == "true",
+        google_client_id=os.getenv("GOOGLE_CLIENT_ID"),
+        google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET"),
     )

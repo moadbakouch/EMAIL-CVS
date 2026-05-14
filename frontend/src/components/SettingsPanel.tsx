@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { Check, Settings, X } from "lucide-react";
-import { useEffect, useState } from "react";
-import { fetchSettings, saveSettings } from "../lib/api";
+import { Check, Mail, Settings, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { disconnectGmail, fetchSettings, saveSettings, startGmailAuth } from "../lib/api";
 import type { UserSettings } from "../lib/types";
 
 export function SettingsPanel() {
@@ -10,6 +10,8 @@ export function SettingsPanel() {
   const [keyInput, setKeyInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [gmailConnecting, setGmailConnecting] = useState(false);
+  const gmailPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -17,6 +19,9 @@ export function SettingsPanel() {
       setSettings(s);
       setKeyInput("");
     });
+    return () => {
+      if (gmailPollRef.current) clearInterval(gmailPollRef.current);
+    };
   }, [open]);
 
   async function handleSave() {
@@ -33,6 +38,38 @@ export function SettingsPanel() {
   }
 
   const provider = settings?.provider ?? "ollama";
+
+  async function handleConnectGmail() {
+    setGmailConnecting(true);
+    try {
+      const { auth_url } = await startGmailAuth();
+      window.open(auth_url, "_blank");
+      // Poll until the backend confirms the token was stored
+      let attempts = 0;
+      gmailPollRef.current = setInterval(() => {
+        attempts++;
+        void fetchSettings().then((s) => {
+          if (s.gmail_connected) {
+            setSettings(s);
+            setGmailConnecting(false);
+            if (gmailPollRef.current) clearInterval(gmailPollRef.current);
+          } else if (attempts >= 80) {
+            // ~2 min timeout
+            setGmailConnecting(false);
+            if (gmailPollRef.current) clearInterval(gmailPollRef.current);
+          }
+        });
+      }, 1500);
+    } catch {
+      setGmailConnecting(false);
+    }
+  }
+
+  async function handleDisconnectGmail() {
+    await disconnectGmail();
+    const updated = await fetchSettings();
+    setSettings(updated);
+  }
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -87,6 +124,43 @@ export function SettingsPanel() {
               Get your key at{" "}
               <span className="font-medium text-zinc-600">aistudio.google.com/apikey</span>.
               When set, CVs are extracted with Gemini 1.5 Pro instead of Ollama.
+            </p>
+          </div>
+
+          {/* Gmail section */}
+          <div className="mt-6 space-y-2 border-t border-line pt-5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              Email Source
+            </label>
+            {settings?.gmail_connected ? (
+              <div className="flex items-center justify-between rounded border border-line bg-zinc-50 px-3 py-2">
+                <div className="flex items-center gap-2 text-sm">
+                  <Mail className="h-4 w-4 text-green-600" />
+                  <span className="font-medium text-green-700">{settings.gmail_user_email}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleDisconnectGmail()}
+                  className="text-xs text-zinc-500 hover:text-signal-red"
+                >
+                  Disconnect
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleConnectGmail()}
+                disabled={gmailConnecting}
+                className="flex h-10 w-full items-center justify-center gap-2 border border-line text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Mail className="h-4 w-4" />
+                {gmailConnecting ? "Waiting for Google…" : "Connect Gmail Account"}
+              </button>
+            )}
+            <p className="text-xs text-zinc-400">
+              Polls your inbox every 10 min for emails with PDF attachments. Requires{" "}
+              <span className="font-medium text-zinc-600">GOOGLE_CLIENT_ID</span> and{" "}
+              <span className="font-medium text-zinc-600">GOOGLE_CLIENT_SECRET</span> in .env.
             </p>
           </div>
 

@@ -35,3 +35,16 @@ textarea {
   max-width: 100%;
   height: auto !important;
 }
+
+.cv-highlight {
+  background-color: rgba(250, 204, 21, 0.55);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+  animation: cv-highlight-pulse 0.6s ease-out 1;
+}
+
+@keyframes cv-highlight-pulse {
+  0% { background-color: rgba(250, 204, 21, 0.95); }
+  100% { background-color: rgba(250, 204, 21, 0.55); }
+}

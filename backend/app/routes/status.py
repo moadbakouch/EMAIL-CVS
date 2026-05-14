@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
+from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, File, Request, UploadFile
 
 from app.config import get_settings
 from app.services.watcher_service import _get_unprocessed_pdfs
@@ -29,3 +31,30 @@ async def trigger_indexing(request: Request) -> dict[str, int]:
     for pdf_path in unprocessed:
         await queue.put(pdf_path)
     return {"queued": len(unprocessed)}
+
+
+@router.post("/upload")
+async def upload_cvs(
+    request: Request,
+    files: list[UploadFile] = File(...),
+) -> dict[str, list[str] | int]:
+    settings = get_settings()
+    queue = getattr(request.app.state, "resume_queue", None)
+
+    saved: list[str] = []
+    skipped: list[str] = []
+
+    for upload in files:
+        name = upload.filename or ""
+        if not name.lower().endswith(".pdf"):
+            skipped.append(name or "(unnamed)")
+            continue
+        safe_name = Path(name).name.replace(" ", "_")
+        destination = settings.resumes_dir / f"{uuid.uuid4()}_{safe_name}"
+        data = await upload.read()
+        destination.write_bytes(data)
+        saved.append(destination.name)
+        if queue is not None:
+            await queue.put(destination)
+
+    return {"saved": saved, "skipped": skipped, "count": len(saved)}

@@ -1,9 +1,10 @@
 import * as Checkbox from "@radix-ui/react-checkbox";
 import * as Popover from "@radix-ui/react-popover";
 import * as Slider from "@radix-ui/react-slider";
-import { Check, Filter, Loader2, Power, RefreshCw, RotateCcw, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
+import { Check, Filter, Loader2, Power, RefreshCw, RotateCcw, SlidersHorizontal, Upload } from "lucide-react";
+import { useRef, useState } from "react";
 import { triggerIndexing } from "../lib/api";
+import { useCvUpload } from "../hooks/useCvUpload";
 import { useCandidateStore } from "../stores/useCandidateStore";
 import { SettingsPanel } from "./SettingsPanel";
 
@@ -20,6 +21,8 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
   const toggleSkill = useCandidateStore((state) => state.toggleSkill);
   const fetchCandidates = useCandidateStore((state) => state.fetchCandidates);
   const [indexState, setIndexState] = useState<IndexState>("idle");
+  const { state: uploadState, upload } = useCvUpload();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function handleIndex() {
     setIndexState("loading");
@@ -141,11 +144,51 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
       </div>
 
       <div className="mt-auto border-t border-line p-4 space-y-2">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/pdf,.pdf"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            void upload(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={uploadState.kind === "uploading"}
+          className="flex h-10 w-full items-center justify-center gap-2 border border-brand-700 bg-brand-700 text-sm font-medium text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {uploadState.kind === "uploading" ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Uploading {uploadState.total}…
+            </>
+          ) : (
+            <>
+              <Upload className="h-4 w-4" />
+              Add CVs
+            </>
+          )}
+        </button>
+        {uploadState.kind === "done" && (
+          <p className="text-center text-xs text-zinc-500">
+            {uploadState.saved > 0
+              ? `${uploadState.saved} CV${uploadState.saved === 1 ? "" : "s"} added`
+              : "No PDFs uploaded"}
+            {uploadState.skipped > 0 && ` · ${uploadState.skipped} skipped (not PDF)`}
+          </p>
+        )}
+        {uploadState.kind === "error" && (
+          <p className="text-center text-xs text-signal-red">{uploadState.message}</p>
+        )}
         <button
           type="button"
           onClick={() => void handleIndex()}
           disabled={indexState === "loading"}
-          className="flex h-10 w-full items-center justify-center gap-2 border border-brand-700 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex h-10 w-full items-center justify-center gap-2 border border-line text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {indexState === "loading" ? (
             <>
@@ -155,7 +198,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
           ) : (
             <>
               <RefreshCw className="h-4 w-4" />
-              Scan for new CVs
+              Scan folder
             </>
           )}
         </button>

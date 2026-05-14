@@ -1,8 +1,8 @@
 import { Child, Command } from "@tauri-apps/api/shell";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { CandidateDetail } from "./components/CandidateDetail";
 import { CandidateTable } from "./components/CandidateTable";
+import { ConsultantProfile } from "./components/ConsultantProfile";
 import { HealthOverlay } from "./components/HealthOverlay";
 import { SidebarFilters } from "./components/SidebarFilters";
 import { fetchHealth, fetchStatus } from "./lib/api";
@@ -56,6 +56,7 @@ function IndexingBanner({ pending, totalFiles }: { pending: number; totalFiles: 
 export default function App() {
   const fetchCandidates = useCandidateStore((state) => state.fetchCandidates);
   const filters = useCandidateStore((state) => state.filters);
+  const viewMode = useCandidateStore((state) => state.viewMode);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [checking, setChecking] = useState(true);
   const [backendReachable, setBackendReachable] = useState(false);
@@ -182,11 +183,16 @@ export default function App() {
       {procStatus.pending > 0 && (
         <IndexingBanner pending={procStatus.pending} totalFiles={procStatus.totalFiles} />
       )}
-      <main className="grid min-h-0 flex-1 grid-cols-[280px_minmax(520px,1fr)_430px] overflow-hidden bg-surface text-ink max-xl:grid-cols-[250px_minmax(460px,1fr)_390px] max-lg:min-h-0 max-lg:flex-none max-lg:h-auto max-lg:grid-cols-1 max-lg:overflow-auto">
-        <SidebarFilters onRestartBackend={window.__TAURI__ ? () => void restartBackend() : undefined} />
-        <CandidateTable />
-        <CandidateDetail />
-      </main>
+      {viewMode === "profile" ? (
+        <main className="min-h-0 flex-1 overflow-hidden bg-surface text-ink">
+          <ConsultantProfile />
+        </main>
+      ) : (
+        <main className="grid min-h-0 flex-1 grid-cols-[280px_minmax(520px,1fr)] overflow-hidden bg-surface text-ink max-xl:grid-cols-[250px_minmax(460px,1fr)] max-lg:min-h-0 max-lg:flex-none max-lg:h-auto max-lg:grid-cols-1 max-lg:overflow-auto">
+          <SidebarFilters onRestartBackend={window.__TAURI__ ? () => void restartBackend() : undefined} />
+          <CandidateTable />
+        </main>
+      )}
     </div>
   );
 }

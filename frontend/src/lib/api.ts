@@ -41,6 +41,22 @@ export async function triggerIndexing(): Promise<{ queued: number }> {
   return response.data;
 }
 
+export interface UploadResult {
+  saved: string[];
+  skipped: string[];
+  count: number;
+}
+
+export async function uploadCvs(files: File[]): Promise<UploadResult> {
+  const form = new FormData();
+  for (const file of files) form.append("files", file);
+  const response = await api.post<UploadResult>("/api/upload", form, {
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: 120_000,
+  });
+  return response.data;
+}
+
 export async function fetchStatus(): Promise<{ pending: number; totalFiles: number }> {
   const response = await api.get<{ pending: number; total_files: number }>("/api/status");
   return { pending: response.data.pending, totalFiles: response.data.total_files };
@@ -61,4 +77,13 @@ export async function saveSettings(geminiApiKey: string | null): Promise<UserSet
     gemini_api_key: geminiApiKey,
   });
   return response.data;
+}
+
+export async function startGmailAuth(): Promise<{ auth_url: string }> {
+  const response = await api.post<{ auth_url: string }>("/api/auth/google/start");
+  return response.data;
+}
+
+export async function disconnectGmail(): Promise<void> {
+  await api.delete("/api/auth/google");
 }

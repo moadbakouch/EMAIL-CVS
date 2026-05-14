@@ -11,11 +11,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.database.database import init_db
+from app.routes.auth import router as auth_router
 from app.routes.candidates import router as candidates_router
 from app.routes.documents import router as documents_router
 from app.routes.health import router as health_router
 from app.routes.settings import router as settings_router
 from app.routes.status import router as status_router
+from app.services.gmail_service import GmailResumeFetcher, gmail_poll_loop
 from app.services.imap_service import imap_poll_loop
 from app.services.vector_service import ensure_vector_table, get_embedding_model
 from app.services.watcher_service import WatcherRuntime, _get_unprocessed_pdfs, resume_worker
@@ -45,6 +47,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         watcher.start(asyncio.get_running_loop())
     if settings.enable_imap:
         tasks.append(asyncio.create_task(imap_poll_loop(settings)))
+    if GmailResumeFetcher(settings).configured():
+        tasks.append(asyncio.create_task(gmail_poll_loop(settings)))
 
     app.state.resume_queue = queue
     try:
@@ -71,6 +75,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(auth_router)
 app.include_router(health_router)
 app.include_router(candidates_router)
 app.include_router(documents_router)

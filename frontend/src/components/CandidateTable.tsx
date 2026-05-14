@@ -6,8 +6,9 @@ import {
   SortingState,
   useReactTable,
 } from "@tanstack/react-table";
-import { ArrowDownUp, MapPin } from "lucide-react";
+import { ArrowDownUp, MapPin, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useCvUpload } from "../hooks/useCvUpload";
 import type { Candidate } from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
 
@@ -24,9 +25,14 @@ export function CandidateTable() {
   const candidates = useCandidateStore((state) => state.candidates);
   const loading = useCandidateStore((state) => state.loading);
   const error = useCandidateStore((state) => state.error);
-  const selectedCandidateId = useCandidateStore((state) => state.selectedCandidateId);
-  const setSelectedCandidateId = useCandidateStore((state) => state.setSelectedCandidateId);
+  const openProfile = useCandidateStore((state) => state.openProfile);
   const [sorting, setSorting] = useState<SortingState>([]);
+  const { state: uploadState, upload } = useCvUpload();
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  function dragHasFiles(e: React.DragEvent): boolean {
+    return Array.from(e.dataTransfer.types).includes("Files");
+  }
 
   const columns = useMemo<ColumnDef<Candidate>[]>(
     () => [
@@ -80,7 +86,30 @@ export function CandidateTable() {
   });
 
   return (
-    <section className="flex min-h-0 flex-col bg-white">
+    <section
+      className="relative flex min-h-0 flex-col bg-white"
+      onDragEnter={(e) => {
+        if (dragHasFiles(e)) {
+          e.preventDefault();
+          setIsDragOver(true);
+        }
+      }}
+      onDragOver={(e) => {
+        if (dragHasFiles(e)) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragOver(false);
+      }}
+      onDrop={(e) => {
+        if (!dragHasFiles(e)) return;
+        e.preventDefault();
+        setIsDragOver(false);
+        void upload(e.dataTransfer.files);
+      }}
+    >
       <div className="flex h-14 items-center justify-between border-b border-line px-4">
         <div>
           <h1 className="text-sm font-semibold">Candidates</h1>
@@ -89,6 +118,29 @@ export function CandidateTable() {
         {loading ? <span className="text-xs font-medium text-brand-700">Syncing</span> : null}
       </div>
       {error ? <div className="border-b border-line bg-red-50 px-4 py-2 text-sm text-signal-red">{error}</div> : null}
+      {uploadState.kind === "uploading" && (
+        <div className="border-b border-line bg-brand-50 px-4 py-2 text-sm text-brand-800">
+          Uploading {uploadState.total} file{uploadState.total === 1 ? "" : "s"}…
+        </div>
+      )}
+      {uploadState.kind === "done" && (
+        <div className="border-b border-line bg-green-50 px-4 py-2 text-sm text-green-800">
+          {uploadState.saved > 0
+            ? `${uploadState.saved} CV${uploadState.saved === 1 ? "" : "s"} added · processing in background`
+            : "No PDFs uploaded"}
+          {uploadState.skipped > 0 && ` · ${uploadState.skipped} skipped (not PDF)`}
+        </div>
+      )}
+      {uploadState.kind === "error" && (
+        <div className="border-b border-line bg-red-50 px-4 py-2 text-sm text-signal-red">{uploadState.message}</div>
+      )}
+      {isDragOver && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-brand-50/95 backdrop-blur-sm">
+          <Upload className="mb-3 h-10 w-10 text-brand-700" />
+          <p className="text-base font-semibold text-brand-800">Drop PDFs to add CVs</p>
+          <p className="mt-1 text-sm text-brand-700">They&apos;ll be indexed automatically</p>
+        </div>
+      )}
       <div className="min-h-0 overflow-auto">
         <table className="w-full table-fixed text-sm">
           <thead className="sticky top-0 z-10 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
@@ -112,26 +164,31 @@ export function CandidateTable() {
             ))}
           </thead>
           <tbody>
-            {table.getRowModel().rows.map((row) => {
-              const selected = row.original.id === selectedCandidateId;
-              return (
-                <tr
-                  key={row.id}
-                  onClick={() => setSelectedCandidateId(row.original.id)}
-                  className={`cursor-pointer border-b border-line hover:bg-brand-50 ${selected ? "bg-brand-50" : "bg-white"}`}
-                >
-                  {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id} className="px-4 py-3 align-middle">
-                      <div className="truncate">{flexRender(cell.column.columnDef.cell, cell.getContext())}</div>
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
+            {table.getRowModel().rows.map((row) => (
+              <tr
+                key={row.id}
+                onClick={() => openProfile(row.original.id)}
+                className="cursor-pointer border-b border-line bg-white hover:bg-brand-50"
+              >
+                {row.getVisibleCells().map((cell) => (
+                  <td key={cell.id} className="px-4 py-3 align-middle">
+                    <div className="truncate">{flexRender(cell.column.columnDef.cell, cell.getContext())}</div>
+                  </td>
+                ))}
+              </tr>
+            ))}
           </tbody>
         </table>
         {candidates.length === 0 && !loading ? (
-          <div className="grid h-64 place-items-center text-sm text-zinc-500">No candidates match the filters</div>
+          <div className="grid h-64 place-items-center px-6 text-center">
+            <div>
+              <Upload className="mx-auto mb-3 h-8 w-8 text-zinc-400" />
+              <p className="text-sm font-medium text-zinc-700">No candidates yet</p>
+              <p className="mt-1 text-sm text-zinc-500">
+                Drop PDF CVs here, or click <span className="font-medium text-brand-700">Add CVs</span> in the sidebar.
+              </p>
+            </div>
+          </div>
         ) : null}
       </div>
     </section>
