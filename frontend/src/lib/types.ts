@@ -35,11 +35,39 @@ export interface Candidate {
   document_path: string;
   parsed_at: string;
   status: string;
+  role_category: string | null;
+  cv_language: string | null;
+  duplicate_of: string | null;
+  needs_review: boolean;
   skills: Skill[];
   work_history: WorkHistory[];
   tags: Tag[];
   collections: Collection[];
 }
+
+export const ROLE_CATEGORIES = [
+  "Frontend",
+  "Backend",
+  "Full-Stack",
+  "Data Engineer",
+  "Data Scientist",
+  "DevOps",
+  "Mobile",
+  "PM",
+  "Designer",
+  "QA",
+  "Security",
+  "Other",
+] as const;
+export type RoleCategory = (typeof ROLE_CATEGORIES)[number];
+
+export const CV_LANGUAGES = ["fr", "en"] as const;
+export type CvLanguage = (typeof CV_LANGUAGES)[number];
+
+export const CV_LANGUAGE_LABELS: Record<CvLanguage, string> = {
+  fr: "Français",
+  en: "Anglais",
+};
 
 export interface CandidateListResponse {
   candidates: Candidate[];
@@ -61,6 +89,28 @@ export interface CandidateFilters {
   selectedStatuses: string[];
   selectedTagIds: string[];
   collectionId: string | null;
+  locationContains: string[];
+  selectedSeniorities: string[];
+  parsedAfter: string | null;
+  parsedBefore: string | null;
+  hasEmail: boolean | null;
+  hasPhone: boolean | null;
+  selectedRoles: string[];
+  selectedLanguages: string[];
+  duplicatesOnly: boolean | null;
+  needsReviewOnly: boolean | null;
+}
+
+export const SENIORITY_LEVELS = ["Junior", "Mid", "Senior", "Lead"] as const;
+export type SeniorityLevel = (typeof SENIORITY_LEVELS)[number];
+
+export interface MatchResult {
+  candidate: Candidate;
+  score: number;
+}
+
+export interface MatchResponse {
+  results: MatchResult[];
 }
 
 export interface CandidateNote {

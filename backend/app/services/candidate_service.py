@@ -1,22 +1,30 @@
 from __future__ import annotations
 
 import logging
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.api import CandidateExtract
-from app.models.schema import Candidate, Collection, Skill, Tag, WorkHistory
+from app.models.schema import Candidate, CandidateNote, Collection, Skill, Tag, WorkHistory
 from app.services.llm_service import extract_candidate
 from app.services.pdf_service import RejectedDocument, assert_cv_like_pdf, extract_full_text
-from app.services.vector_service import upsert_candidate_vector
+from app.services.skill_aliases import canonicalize_skill
+from app.services.vector_service import (
+    get_embedding_model,
+    search_by_text,
+    upsert_candidate_vector,
+)
+from app.utils.text import normalize_for_keyword_scan
 
 logger = logging.getLogger(__name__)
 
 
 def _clean_skill_name(name: str) -> str:
-    return " ".join(name.strip().split())
+    cleaned = " ".join(name.strip().split())
+    return canonicalize_skill(cleaned) if cleaned else cleaned
 
 
 def _is_skill_like(name: str) -> bool:
@@ -39,6 +47,8 @@ def _skill_for_name(db: Session, name: str) -> Skill | None:
         return existing
     skill = Skill(name=cleaned)
     db.add(skill)
+    # Flush so a follow-up case-insensitive lookup in the same session sees this row.
+    db.flush()
     return skill
 
 
@@ -46,7 +56,12 @@ def create_candidate_from_extract(
     db: Session,
     extract: CandidateExtract,
     document_path: Path,
+    resume_text: str | None = None,
 ) -> Candidate:
+    # Run dedup lookup BEFORE adding the new row so the SELECT can't see it.
+    duplicate_of = _find_duplicate(db, extract)
+    needs_review = _compute_needs_review(extract)
+
     candidate = Candidate(document_path=str(document_path))
     db.add(candidate)
 
@@ -57,6 +72,8 @@ def create_candidate_from_extract(
     candidate.location = extract.location
     candidate.years_of_experience = extract.years_of_experience
     candidate.seniority_level = extract.seniority_level
+    candidate.role_category = extract.role_category
+    candidate.cv_language = extract.cv_language
     candidate.document_path = str(document_path)
 
     for skill_name in extract.skills:
@@ -77,9 +94,12 @@ def create_candidate_from_extract(
             )
         )
 
+    candidate.needs_review = needs_review
+    candidate.duplicate_of = duplicate_of
+
     db.commit()
     db.refresh(candidate)
-    upsert_candidate_vector(candidate)
+    upsert_candidate_vector(candidate, resume_text=resume_text)
     return candidate
 
 
@@ -90,14 +110,17 @@ def process_resume_file(db: Session, file_path: Path) -> Candidate | None:
         assert_cv_like_pdf(file_path)
         resume_text = extract_full_text(file_path)
         extract = extract_candidate(resume_text)
-        return create_candidate_from_extract(db, extract, file_path)
+        return create_candidate_from_extract(db, extract, file_path, resume_text=resume_text)
     except RejectedDocument:
+        # Terminal: file is moved to rejected_pdfs/. Safe to mark as ingested.
         db.rollback()
         return None
-    except Exception as exc:
-        logger.warning("LLM extraction failed for %s: %s", file_path.name, exc)
+    except Exception:
+        # Transient (Ollama timeout, network, LLM JSON parse, etc.).
+        # Roll back and re-raise so the caller does NOT record this file in
+        # ingested_files — that way the next startup re-queues it for retry.
         db.rollback()
-        return None
+        raise
 
 
 def candidate_query() -> Select[tuple[Candidate]]:
@@ -109,6 +132,87 @@ def candidate_query() -> Select[tuple[Candidate]]:
     )
 
 
+def _normalize_phone(value: str | None) -> str:
+    """Strip everything except digits so '+33 6 12 34 56 78' == '0033612345678' won't match
+    but '06 12 34 56 78' == '0612345678' and '00 33 6 12 34 56 78' == '0033612345678' do."""
+    if not value:
+        return ""
+    return "".join(ch for ch in value if ch.isdigit())
+
+
+def _find_duplicate_root(db: Session, candidate_id: str) -> str:
+    """Walk duplicate_of chain to the root."""
+    visited: set[str] = set()
+    current = candidate_id
+    while current not in visited:
+        visited.add(current)
+        parent = db.scalar(select(Candidate.duplicate_of).where(Candidate.id == current))
+        if not parent:
+            return current
+        current = parent
+    return current
+
+
+def _find_duplicate(db: Session, extract: CandidateExtract) -> str | None:
+    """Return the id of the oldest existing candidate that matches `extract` on email
+    or digits-normalized phone, or None. Returns the root if the match itself is
+    already a duplicate (so chains collapse to one root).
+
+    Caller must invoke this BEFORE adding the new candidate to the session, otherwise
+    the in-progress row could match itself after autoflush.
+    """
+    email = (extract.email or "").strip().lower()
+    phone_digits = _normalize_phone(extract.phone)
+    if not email and not phone_digits:
+        return None
+
+    statement = select(Candidate.id, Candidate.email, Candidate.phone, Candidate.parsed_at)
+    conditions = []
+    if email:
+        conditions.append(func.lower(Candidate.email) == email)
+    if phone_digits:
+        # SQLite can't strip in SQL portably — fetch a superset by any non-null phone,
+        # then digits-normalize and compare in Python.
+        conditions.append(Candidate.phone.isnot(None))
+    statement = statement.where(or_(*conditions))
+
+    rows = list(db.execute(statement).all())
+    matches: list[tuple[str, datetime]] = []
+    for row in rows:
+        row_email = (row.email or "").strip().lower()
+        row_phone = _normalize_phone(row.phone)
+        if email and row_email == email:
+            matches.append((row.id, row.parsed_at))
+        elif phone_digits and row_phone and row_phone == phone_digits:
+            matches.append((row.id, row.parsed_at))
+    if not matches:
+        return None
+    matches.sort(key=lambda t: t[1])  # oldest first
+    return _find_duplicate_root(db, matches[0][0])
+
+
+def _compute_needs_review(extract: CandidateExtract) -> bool:
+    """A row needs review if extraction looks too thin to trust."""
+    no_identity = not any([extract.first_name, extract.last_name, extract.email, extract.phone])
+    skill_count = sum(1 for s in extract.skills if _is_skill_like(_clean_skill_name(s)))
+    return no_identity or skill_count < 2 or len(extract.work_history) == 0
+
+
+def _fallback_text_match(candidate: Candidate, q: str) -> bool:
+    haystack = " ".join(
+        part for part in (
+            candidate.first_name,
+            candidate.last_name,
+            candidate.email,
+            candidate.location,
+            " ".join(s.name for s in candidate.skills),
+            " ".join(w.job_title or "" for w in candidate.work_history),
+            " ".join(w.company_name or "" for w in candidate.work_history),
+        ) if part
+    ).lower()
+    return q in haystack
+
+
 def list_candidates(
     db: Session,
     min_experience: float | None = None,
@@ -117,6 +221,17 @@ def list_candidates(
     status: list[str] | None = None,
     tag_ids: list[str] | None = None,
     collection_id: str | None = None,
+    query: str | None = None,
+    location_contains: list[str] | None = None,
+    seniority: list[str] | None = None,
+    parsed_after: date | None = None,
+    parsed_before: date | None = None,
+    has_email: bool | None = None,
+    has_phone: bool | None = None,
+    role_category: list[str] | None = None,
+    cv_language: list[str] | None = None,
+    duplicates_only: bool | None = None,
+    needs_review: bool | None = None,
 ) -> list[Candidate]:
     statement = candidate_query().order_by(Candidate.parsed_at.desc())
     if min_experience is not None:
@@ -127,6 +242,38 @@ def list_candidates(
         statement = statement.where(
             or_(Candidate.years_of_experience <= max_experience, Candidate.years_of_experience.is_(None))
         )
+    if seniority:
+        statement = statement.where(Candidate.seniority_level.in_(seniority))
+    if role_category:
+        statement = statement.where(Candidate.role_category.in_(role_category))
+    if cv_language:
+        statement = statement.where(Candidate.cv_language.in_(cv_language))
+    if duplicates_only is True:
+        statement = statement.where(Candidate.duplicate_of.isnot(None))
+    elif duplicates_only is False:
+        statement = statement.where(Candidate.duplicate_of.is_(None))
+    if needs_review is not None:
+        statement = statement.where(Candidate.needs_review.is_(needs_review))
+    if parsed_after is not None:
+        statement = statement.where(Candidate.parsed_at >= datetime.combine(parsed_after, time.min))
+    if parsed_before is not None:
+        # `parsed_before` is inclusive (end-of-day): treat as < next day 00:00.
+        statement = statement.where(
+            Candidate.parsed_at < datetime.combine(parsed_before + timedelta(days=1), time.min)
+        )
+    if has_email is True:
+        statement = statement.where(Candidate.email.isnot(None), func.trim(Candidate.email) != "")
+    elif has_email is False:
+        statement = statement.where(
+            or_(Candidate.email.is_(None), func.trim(Candidate.email) == "")
+        )
+    if has_phone is True:
+        statement = statement.where(Candidate.phone.isnot(None), func.trim(Candidate.phone) != "")
+    elif has_phone is False:
+        statement = statement.where(
+            or_(Candidate.phone.is_(None), func.trim(Candidate.phone) == "")
+        )
+
     candidates = list(db.scalars(statement).unique().all())
     if skills:
         requested = {s.lower() for s in skills}
@@ -139,6 +286,25 @@ def list_candidates(
         candidates = [c for c in candidates if tag_id_set.issubset({t.id for t in c.tags})]
     if collection_id:
         candidates = [c for c in candidates if any(col.id == collection_id for col in c.collections)]
+    if location_contains:
+        needles = [normalize_for_keyword_scan(t) for t in location_contains if t and t.strip()]
+        if needles:
+            candidates = [
+                c for c in candidates
+                if c.location and any(n in normalize_for_keyword_scan(c.location) for n in needles)
+            ]
+
+    if query and query.strip():
+        q = query.strip()
+        if get_embedding_model() is not None:
+            cid_set = {c.id for c in candidates}
+            scored = search_by_text(q, cid_set, limit=200)
+            by_id = {c.id: c for c in candidates}
+            candidates = [by_id[cid] for cid, _score in scored if cid in by_id]
+        else:
+            # Embedding model disabled — degrade to substring match across fields.
+            q_lower = q.lower()
+            candidates = [c for c in candidates if _fallback_text_match(c, q_lower)]
     return candidates
 
 
@@ -162,7 +328,7 @@ def patch_candidate(db: Session, candidate_id: str, data: dict) -> Candidate | N
     candidate = db.scalar(candidate_query().where(Candidate.id == candidate_id))
     if not candidate:
         return None
-    allowed = {"first_name", "last_name", "location", "years_of_experience", "seniority_level", "status"}
+    allowed = {"first_name", "last_name", "location", "years_of_experience", "seniority_level", "status", "needs_review"}
     for key, value in data.items():
         if key in allowed:
             setattr(candidate, key, value)
@@ -175,6 +341,11 @@ def delete_candidate(db: Session, candidate_id: str) -> bool:
     candidate = db.get(Candidate, candidate_id)
     if not candidate:
         return False
+    # CandidateNote has no relationship/cascade on Candidate, and SQLite FK
+    # enforcement is off — clean up notes explicitly to avoid orphans.
+    db.query(CandidateNote).filter(CandidateNote.candidate_id == candidate_id).delete(
+        synchronize_session=False
+    )
     try:
         from app.services.vector_service import get_lance_table
         get_lance_table().delete(f"id = '{candidate_id}'")

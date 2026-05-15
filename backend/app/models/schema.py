@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from datetime import date
 
-from sqlalchemy import Column, Date, DateTime, Float, ForeignKey, String, Table
+from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, String, Table
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.database import Base
@@ -50,6 +50,12 @@ class Candidate(Base):
     document_path: Mapped[str] = mapped_column(String, nullable=False)
     parsed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False, default="new")
+    role_category: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    cv_language: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    duplicate_of: Mapped[str | None] = mapped_column(
+        String, ForeignKey("candidates.id"), nullable=True, index=True
+    )
+    needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     skills: Mapped[list[Skill]] = relationship(
         secondary=candidate_skills,

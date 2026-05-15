@@ -1,5 +1,5 @@
 import axios from "axios";
-import type { Candidate, CandidateFilters, CandidateListResponse, CandidateNote, Collection, HealthResponse, SetupStatus, Tag, UserSettings } from "./types";
+import type { Candidate, CandidateFilters, CandidateListResponse, CandidateNote, Collection, HealthResponse, MatchResponse, SetupStatus, Tag, UserSettings } from "./types";
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
@@ -20,6 +20,17 @@ export async function fetchCandidates(params: {
   status?: string[];
   tagIds?: string[];
   collectionId?: string | null;
+  q?: string;
+  locationContains?: string[];
+  seniority?: string[];
+  parsedAfter?: string | null;
+  parsedBefore?: string | null;
+  hasEmail?: boolean | null;
+  hasPhone?: boolean | null;
+  roleCategory?: string[];
+  cvLanguage?: string[];
+  duplicatesOnly?: boolean | null;
+  needsReviewOnly?: boolean | null;
 }): Promise<CandidateListResponse> {
   const response = await api.get<CandidateListResponse>("/api/candidates", {
     params: {
@@ -29,8 +40,45 @@ export async function fetchCandidates(params: {
       status: params.status,
       tag_ids: params.tagIds,
       collection_id: params.collectionId ?? undefined,
+      q: params.q,
+      location_contains: params.locationContains,
+      seniority: params.seniority,
+      parsed_after: params.parsedAfter ?? undefined,
+      parsed_before: params.parsedBefore ?? undefined,
+      has_email: params.hasEmail ?? undefined,
+      has_phone: params.hasPhone ?? undefined,
+      role_category: params.roleCategory,
+      cv_language: params.cvLanguage,
+      duplicates_only: params.duplicatesOnly ?? undefined,
+      needs_review: params.needsReviewOnly ?? undefined,
     },
     paramsSerializer: { indexes: null },
+  });
+  return response.data;
+}
+
+export async function matchJD(
+  jd: string,
+  topK: number = 25,
+  filters?: Partial<{
+    min_experience: number;
+    max_experience: number;
+    skills: string[];
+    status: string[];
+    tag_ids: string[];
+    collection_id: string | null;
+    location_contains: string[];
+    seniority: string[];
+    parsed_after: string;
+    parsed_before: string;
+    has_email: boolean;
+    has_phone: boolean;
+  }>,
+): Promise<MatchResponse> {
+  const response = await api.post<MatchResponse>("/api/match", {
+    jd,
+    top_k: topK,
+    filters: filters ?? null,
   });
   return response.data;
 }
@@ -42,7 +90,7 @@ export async function fetchSimilarCandidates(candidateId: string): Promise<Candi
 
 export async function patchCandidate(
   candidateId: string,
-  data: Partial<Pick<Candidate, "first_name" | "last_name" | "location" | "years_of_experience" | "seniority_level" | "status">>,
+  data: Partial<Pick<Candidate, "first_name" | "last_name" | "location" | "years_of_experience" | "seniority_level" | "status" | "needs_review">>,
 ): Promise<Candidate> {
   const response = await api.patch<Candidate>(`/api/candidates/${candidateId}`, data);
   return response.data;
@@ -106,7 +154,7 @@ export function documentUrl(documentPath: string): string {
   return `${API_BASE_URL}/api/documents/${encodeURIComponent(filename)}`;
 }
 
-export async function exportCandidates(filters: CandidateFilters): Promise<void> {
+export async function exportCandidates(filters: CandidateFilters, searchQuery?: string): Promise<void> {
   const response = await api.get("/api/candidates/export", {
     params: {
       min_experience: filters.minExperience > 0 ? filters.minExperience : undefined,
@@ -115,6 +163,17 @@ export async function exportCandidates(filters: CandidateFilters): Promise<void>
       status: filters.selectedStatuses,
       tag_ids: filters.selectedTagIds,
       collection_id: filters.collectionId ?? undefined,
+      q: searchQuery?.trim() || undefined,
+      location_contains: filters.locationContains,
+      seniority: filters.selectedSeniorities,
+      parsed_after: filters.parsedAfter ?? undefined,
+      parsed_before: filters.parsedBefore ?? undefined,
+      has_email: filters.hasEmail ?? undefined,
+      has_phone: filters.hasPhone ?? undefined,
+      role_category: filters.selectedRoles,
+      cv_language: filters.selectedLanguages,
+      duplicates_only: filters.duplicatesOnly ?? undefined,
+      needs_review: filters.needsReviewOnly ?? undefined,
     },
     paramsSerializer: { indexes: null },
     responseType: "blob",

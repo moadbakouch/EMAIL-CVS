@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -31,11 +32,38 @@ def export_candidates(
     status: list[str] = Query(default_factory=list),
     tag_ids: list[str] = Query(default_factory=list),
     collection_id: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    location_contains: list[str] = Query(default_factory=list),
+    seniority: list[str] = Query(default_factory=list),
+    parsed_after: date | None = Query(default=None),
+    parsed_before: date | None = Query(default=None),
+    has_email: bool | None = Query(default=None),
+    has_phone: bool | None = Query(default=None),
+    role_category: list[str] = Query(default_factory=list),
+    cv_language: list[str] = Query(default_factory=list),
+    duplicates_only: bool | None = Query(default=None),
+    needs_review: bool | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> Response:
     candidates = list_candidates(
-        db, min_experience, max_experience,
-        skills or None, status or None, tag_ids or None, collection_id,
+        db,
+        min_experience=min_experience,
+        max_experience=max_experience,
+        skills=skills or None,
+        status=status or None,
+        tag_ids=tag_ids or None,
+        collection_id=collection_id,
+        query=q,
+        location_contains=location_contains or None,
+        seniority=seniority or None,
+        parsed_after=parsed_after,
+        parsed_before=parsed_before,
+        has_email=has_email,
+        has_phone=has_phone,
+        role_category=role_category or None,
+        cv_language=cv_language or None,
+        duplicates_only=duplicates_only,
+        needs_review=needs_review,
     )
     output = io.StringIO()
     writer = csv.DictWriter(
@@ -72,12 +100,39 @@ def candidates_index(
     status: list[str] = Query(default_factory=list),
     tag_ids: list[str] = Query(default_factory=list),
     collection_id: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    location_contains: list[str] = Query(default_factory=list),
+    seniority: list[str] = Query(default_factory=list),
+    parsed_after: date | None = Query(default=None),
+    parsed_before: date | None = Query(default=None),
+    has_email: bool | None = Query(default=None),
+    has_phone: bool | None = Query(default=None),
+    role_category: list[str] = Query(default_factory=list),
+    cv_language: list[str] = Query(default_factory=list),
+    duplicates_only: bool | None = Query(default=None),
+    needs_review: bool | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> CandidateListRead:
     return CandidateListRead(
         candidates=list_candidates(
-            db, min_experience, max_experience,
-            skills or None, status or None, tag_ids or None, collection_id,
+            db,
+            min_experience=min_experience,
+            max_experience=max_experience,
+            skills=skills or None,
+            status=status or None,
+            tag_ids=tag_ids or None,
+            collection_id=collection_id,
+            query=q,
+            location_contains=location_contains or None,
+            seniority=seniority or None,
+            parsed_after=parsed_after,
+            parsed_before=parsed_before,
+            has_email=has_email,
+            has_phone=has_phone,
+            role_category=role_category or None,
+            cv_language=cv_language or None,
+            duplicates_only=duplicates_only,
+            needs_review=needs_review,
         ),
         skills=list_skill_names(db),
     )

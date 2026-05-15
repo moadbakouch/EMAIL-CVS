@@ -8,6 +8,93 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+ROLE_CATEGORIES = (
+    "Frontend",
+    "Backend",
+    "Full-Stack",
+    "Data Engineer",
+    "Data Scientist",
+    "DevOps",
+    "Mobile",
+    "PM",
+    "Designer",
+    "QA",
+    "Security",
+    "Other",
+)
+
+# lowercase, no punctuation/spaces variants → canonical
+_ROLE_ALIASES: dict[str, str] = {
+    "frontend": "Frontend", "front-end": "Frontend", "front end": "Frontend",
+    "frontenddeveloper": "Frontend", "frontenddev": "Frontend", "ui": "Frontend",
+    "uideveloper": "Frontend", "uiengineer": "Frontend",
+    "backend": "Backend", "back-end": "Backend", "back end": "Backend",
+    "backenddeveloper": "Backend", "backenddev": "Backend", "serverside": "Backend",
+    "fullstack": "Full-Stack", "full-stack": "Full-Stack", "full stack": "Full-Stack",
+    "fullstackdeveloper": "Full-Stack", "fullstackengineer": "Full-Stack",
+    "dataengineer": "Data Engineer", "data engineer": "Data Engineer",
+    "etldeveloper": "Data Engineer", "etl": "Data Engineer",
+    "dataanalyst": "Data Engineer", "analyticsengineer": "Data Engineer",
+    "datascientist": "Data Scientist", "data scientist": "Data Scientist",
+    "mlengineer": "Data Scientist", "machinelearningengineer": "Data Scientist",
+    "aiengineer": "Data Scientist", "researchscientist": "Data Scientist",
+    "devops": "DevOps", "sre": "DevOps", "sitereliabilityengineer": "DevOps",
+    "platformengineer": "DevOps", "cloudengineer": "DevOps",
+    "mobile": "Mobile", "mobiledeveloper": "Mobile",
+    "iosdeveloper": "Mobile", "ios": "Mobile",
+    "androiddeveloper": "Mobile", "android": "Mobile",
+    "reactnativedeveloper": "Mobile",
+    "pm": "PM", "productmanager": "PM", "product manager": "PM",
+    "productowner": "PM", "po": "PM",
+    "designer": "Designer", "uxdesigner": "Designer", "uidesigner": "Designer",
+    "uxuidesigner": "Designer", "productdesigner": "Designer", "graphicdesigner": "Designer",
+    "qa": "QA", "qaengineer": "QA", "tester": "QA",
+    "testautomation": "QA", "automationengineer": "QA",
+    "security": "Security", "securityengineer": "Security", "appsec": "Security",
+    "infosec": "Security", "cybersecurity": "Security", "securityanalyst": "Security",
+}
+
+
+def _normalize_role(value: Any) -> str | None:
+    if value is None:
+        return None
+    s = str(value).strip()
+    if not s:
+        return None
+    if s in ROLE_CATEGORIES:
+        return s
+    key = "".join(ch for ch in s.lower() if ch.isalnum() or ch == " ").strip()
+    key_compact = key.replace(" ", "")
+    if key in _ROLE_ALIASES:
+        return _ROLE_ALIASES[key]
+    if key_compact in _ROLE_ALIASES:
+        return _ROLE_ALIASES[key_compact]
+    # Substring fallback: handle free-form like "Senior Frontend Developer".
+    # Check canonical roles first (preferring more-specific names), then aliases.
+    by_specificity = sorted(ROLE_CATEGORIES, key=lambda r: -len(r))
+    for role in by_specificity:
+        role_compact = "".join(ch for ch in role.lower() if ch.isalnum())
+        if role_compact and role_compact in key_compact and role != "Other":
+            return role
+    for alias, role in sorted(_ROLE_ALIASES.items(), key=lambda kv: -len(kv[0])):
+        if alias and alias in key_compact:
+            return role
+    return "Other"
+
+
+def _normalize_language(value: Any) -> str | None:
+    if value is None:
+        return None
+    s = str(value).strip().lower()
+    if not s:
+        return None
+    if s in ("fr", "français", "francais", "french"):
+        return "fr"
+    if s in ("en", "english", "anglais"):
+        return "en"
+    return None
+
+
 _NULL_DATE_STRINGS = {
     "", "null", "none", "present", "actuel", "aujourd'hui",
     "current", "en cours", "maintenant", "ongoing", "to date",
@@ -125,6 +212,8 @@ class CandidateExtract(BaseModel):
     seniority_level: str | None = None
     skills: list[str] = Field(default_factory=list)
     work_history: list[WorkHistoryExtract] = Field(default_factory=list)
+    role_category: str | None = None
+    cv_language: str | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -135,6 +224,9 @@ class CandidateExtract(BaseModel):
 
         for field in ("first_name", "last_name", "email", "phone", "location", "seniority_level"):
             out[field] = _coerce_str(out.get(field))
+
+        out["role_category"] = _normalize_role(out.get("role_category"))
+        out["cv_language"] = _normalize_language(out.get("cv_language"))
 
         # years_of_experience: handle "5 ans", "5+", "5 years", etc.
         yoe = out.get("years_of_experience")
@@ -230,6 +322,10 @@ class CandidateRead(BaseModel):
     document_path: str
     parsed_at: datetime
     status: str
+    role_category: str | None = None
+    cv_language: str | None = None
+    duplicate_of: str | None = None
+    needs_review: bool = False
     skills: list[SkillRead]
     work_history: list[WorkHistoryRead]
     tags: list[TagRead]
@@ -243,6 +339,7 @@ class CandidatePatch(BaseModel):
     years_of_experience: float | None = None
     seniority_level: str | None = None
     status: str | None = None
+    needs_review: bool | None = None
 
 
 class NoteRead(BaseModel):
@@ -268,3 +365,37 @@ class HealthRead(BaseModel):
 class CandidateListRead(BaseModel):
     candidates: list[CandidateRead]
     skills: list[str]
+
+
+class MatchFilters(BaseModel):
+    min_experience: float | None = None
+    max_experience: float | None = None
+    skills: list[str] | None = None
+    status: list[str] | None = None
+    tag_ids: list[str] | None = None
+    collection_id: str | None = None
+    location_contains: list[str] | None = None
+    seniority: list[str] | None = None
+    parsed_after: date | None = None
+    parsed_before: date | None = None
+    has_email: bool | None = None
+    has_phone: bool | None = None
+    role_category: list[str] | None = None
+    cv_language: list[str] | None = None
+    duplicates_only: bool | None = None
+    needs_review: bool | None = None
+
+
+class MatchRequest(BaseModel):
+    jd: str
+    top_k: int = Field(default=25, ge=1, le=200)
+    filters: MatchFilters | None = None
+
+
+class MatchResult(BaseModel):
+    candidate: CandidateRead
+    score: float
+
+
+class MatchResponse(BaseModel):
+    results: list[MatchResult]

@@ -43,6 +43,15 @@ interface CandidateState {
   toggleStatus: (status: string) => void;
   toggleTagFilter: (tagId: string) => void;
   setCollectionFilter: (collectionId: string | null) => void;
+  toggleLocation: (location: string) => void;
+  toggleSeniority: (level: string) => void;
+  setParsedRange: (after: string | null, before: string | null) => void;
+  cycleHasEmail: () => void;
+  cycleHasPhone: () => void;
+  toggleRole: (role: string) => void;
+  toggleLanguage: (lang: string) => void;
+  cycleDuplicatesOnly: () => void;
+  cycleNeedsReviewOnly: () => void;
   resetFilters: () => void;
 
   selectCandidate: (candidateId: string) => void;
@@ -71,7 +80,19 @@ const DEFAULT_FILTERS: CandidateFilters = {
   selectedStatuses: [],
   selectedTagIds: [],
   collectionId: null,
+  locationContains: [],
+  selectedSeniorities: [],
+  parsedAfter: null,
+  parsedBefore: null,
+  hasEmail: null,
+  hasPhone: null,
+  selectedRoles: [],
+  selectedLanguages: [],
+  duplicatesOnly: null,
+  needsReviewOnly: null,
 };
+
+let searchDebounce: ReturnType<typeof setTimeout> | null = null;
 
 function updateCandidate(candidates: Candidate[], updated: Candidate): Candidate[] {
   return candidates.map((c) => (c.id === updated.id ? updated : c));
@@ -90,7 +111,7 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
   error: null,
 
   fetchCandidates: async () => {
-    const { filters } = get();
+    const { filters, searchQuery } = get();
     set({ loading: true, error: null });
     try {
       const payload = await fetchCandidates({
@@ -100,6 +121,19 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
         status: filters.selectedStatuses.length > 0 ? filters.selectedStatuses : undefined,
         tagIds: filters.selectedTagIds.length > 0 ? filters.selectedTagIds : undefined,
         collectionId: filters.collectionId,
+        q: searchQuery.trim() || undefined,
+        locationContains:
+          filters.locationContains.length > 0 ? filters.locationContains : undefined,
+        seniority:
+          filters.selectedSeniorities.length > 0 ? filters.selectedSeniorities : undefined,
+        parsedAfter: filters.parsedAfter,
+        parsedBefore: filters.parsedBefore,
+        hasEmail: filters.hasEmail,
+        hasPhone: filters.hasPhone,
+        roleCategory: filters.selectedRoles.length > 0 ? filters.selectedRoles : undefined,
+        cvLanguage: filters.selectedLanguages.length > 0 ? filters.selectedLanguages : undefined,
+        duplicatesOnly: filters.duplicatesOnly,
+        needsReviewOnly: filters.needsReviewOnly,
       });
       set((state) => ({
         candidates: payload.candidates,
@@ -142,7 +176,13 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
     }
   },
 
-  setSearchQuery: (q) => set({ searchQuery: q }),
+  setSearchQuery: (q) => {
+    set({ searchQuery: q });
+    if (searchDebounce) clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(() => {
+      void get().fetchCandidates();
+    }, 300);
+  },
 
   setExperienceRange: ([minExperience, maxExperience]) =>
     set((state) => ({ filters: { ...state.filters, minExperience, maxExperience } })),
@@ -188,6 +228,115 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
 
   setCollectionFilter: (collectionId) =>
     set((state) => ({ filters: { ...state.filters, collectionId } })),
+
+  toggleLocation: (location) =>
+    set((state) => {
+      const exists = state.filters.locationContains.includes(location);
+      return {
+        filters: {
+          ...state.filters,
+          locationContains: exists
+            ? state.filters.locationContains.filter((l) => l !== location)
+            : [...state.filters.locationContains, location],
+        },
+      };
+    }),
+
+  toggleSeniority: (level) =>
+    set((state) => {
+      const exists = state.filters.selectedSeniorities.includes(level);
+      return {
+        filters: {
+          ...state.filters,
+          selectedSeniorities: exists
+            ? state.filters.selectedSeniorities.filter((l) => l !== level)
+            : [...state.filters.selectedSeniorities, level],
+        },
+      };
+    }),
+
+  setParsedRange: (after, before) =>
+    set((state) => ({
+      filters: { ...state.filters, parsedAfter: after, parsedBefore: before },
+    })),
+
+  cycleHasEmail: () =>
+    set((state) => ({
+      filters: {
+        ...state.filters,
+        hasEmail:
+          state.filters.hasEmail === null
+            ? true
+            : state.filters.hasEmail === true
+              ? false
+              : null,
+      },
+    })),
+
+  cycleHasPhone: () =>
+    set((state) => ({
+      filters: {
+        ...state.filters,
+        hasPhone:
+          state.filters.hasPhone === null
+            ? true
+            : state.filters.hasPhone === true
+              ? false
+              : null,
+      },
+    })),
+
+  toggleRole: (role) =>
+    set((state) => {
+      const exists = state.filters.selectedRoles.includes(role);
+      return {
+        filters: {
+          ...state.filters,
+          selectedRoles: exists
+            ? state.filters.selectedRoles.filter((r) => r !== role)
+            : [...state.filters.selectedRoles, role],
+        },
+      };
+    }),
+
+  toggleLanguage: (lang) =>
+    set((state) => {
+      const exists = state.filters.selectedLanguages.includes(lang);
+      return {
+        filters: {
+          ...state.filters,
+          selectedLanguages: exists
+            ? state.filters.selectedLanguages.filter((l) => l !== lang)
+            : [...state.filters.selectedLanguages, lang],
+        },
+      };
+    }),
+
+  cycleDuplicatesOnly: () =>
+    set((state) => ({
+      filters: {
+        ...state.filters,
+        duplicatesOnly:
+          state.filters.duplicatesOnly === null
+            ? true
+            : state.filters.duplicatesOnly === true
+              ? false
+              : null,
+      },
+    })),
+
+  cycleNeedsReviewOnly: () =>
+    set((state) => ({
+      filters: {
+        ...state.filters,
+        needsReviewOnly:
+          state.filters.needsReviewOnly === null
+            ? true
+            : state.filters.needsReviewOnly === true
+              ? false
+              : null,
+      },
+    })),
 
   resetFilters: () => {
     set({ filters: { ...DEFAULT_FILTERS }, searchQuery: "" });
@@ -279,6 +428,7 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
   },
 
   exportCurrent: async () => {
-    await apiExport(get().filters);
+    const { filters, searchQuery } = get();
+    await apiExport(filters, searchQuery);
   },
 }));

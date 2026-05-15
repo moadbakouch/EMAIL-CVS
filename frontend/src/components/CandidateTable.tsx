@@ -9,9 +9,12 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import {
+  AlertTriangle,
   ArrowDownUp,
+  CheckCircle2,
   Columns3,
   Copy,
+  CopyCheck,
   Download,
   Loader2,
   MapPin,
@@ -36,22 +39,6 @@ function fullName(c: Candidate): string {
 
 function latestTitle(c: Candidate): string {
   return c.work_history[0]?.job_title ?? c.seniority_level ?? "Non renseigné";
-}
-
-function matchesSearch(c: Candidate, q: string): boolean {
-  if (!q) return true;
-  const lower = q.toLowerCase();
-  return (
-    fullName(c).toLowerCase().includes(lower) ||
-    (c.email?.toLowerCase().includes(lower) ?? false) ||
-    (c.location?.toLowerCase().includes(lower) ?? false) ||
-    c.skills.some((s) => s.name.toLowerCase().includes(lower)) ||
-    c.work_history.some(
-      (w) =>
-        (w.job_title?.toLowerCase().includes(lower) ?? false) ||
-        (w.company_name?.toLowerCase().includes(lower) ?? false),
-    )
-  );
 }
 
 const DEFAULT_VISIBLE: Record<string, boolean> = {
@@ -96,11 +83,6 @@ export function CandidateTable() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const tableBodyRef = useRef<HTMLTableSectionElement>(null);
 
-  const filteredCandidates = useMemo(
-    () => candidates.filter((c) => matchesSearch(c, searchQuery)),
-    [candidates, searchQuery],
-  );
-
   const toggleCol = useCallback((id: string) => {
     setColVisible((prev) => {
       const next = { ...prev, [id]: !prev[id] };
@@ -137,7 +119,7 @@ export function CandidateTable() {
       }
       if (inInput) return;
 
-      const ids = filteredCandidates.map((c) => c.id);
+      const ids = candidates.map((c) => c.id);
       const idx = ids.indexOf(selectedCandidateId ?? "");
 
       if (e.key === "ArrowDown") {
@@ -154,7 +136,7 @@ export function CandidateTable() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [filteredCandidates, selectedCandidateId, selectCandidate, deselectCandidate, openProfile]);
+  }, [candidates, selectedCandidateId, selectCandidate, deselectCandidate, openProfile]);
 
   // Scroll selected row into view
   useEffect(() => {
@@ -177,7 +159,27 @@ export function CandidateTable() {
           const c = row.original;
           return (
             <div className="min-w-0">
-              <div className="truncate font-medium">{fullName(c)}</div>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="truncate font-medium">{fullName(c)}</span>
+                {c.needs_review && (
+                  <span
+                    title="Extraction incomplète — à revoir"
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-orange-50 px-1.5 py-0.5 text-[10px] font-medium text-orange-700"
+                  >
+                    <AlertTriangle className="h-2.5 w-2.5" />
+                    À revoir
+                  </span>
+                )}
+                {c.duplicate_of && (
+                  <span
+                    title="Doublon — clic pour ouvrir l'original"
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
+                  >
+                    <CopyCheck className="h-2.5 w-2.5" />
+                    Doublon
+                  </span>
+                )}
+              </div>
               <div className="truncate text-xs text-zinc-500">{c.email ?? "Sans e-mail"}</div>
             </div>
           );
@@ -257,6 +259,19 @@ export function CandidateTable() {
           <RowMenu
             candidate={row.original}
             onOpen={() => { selectCandidate(row.original.id); openProfile(); }}
+            onOpenOriginal={
+              row.original.duplicate_of
+                ? () => {
+                    selectCandidate(row.original.duplicate_of as string);
+                    openProfile();
+                  }
+                : undefined
+            }
+            onMarkReviewed={
+              row.original.needs_review
+                ? () => void patchCandidate(row.original.id, { needs_review: false })
+                : undefined
+            }
             onArchive={() => void patchCandidate(row.original.id, { status: "archived" })}
             onDeletePermanent={() => void deleteCandidate(row.original.id)}
           />
@@ -273,7 +288,7 @@ export function CandidateTable() {
   });
 
   const table = useReactTable({
-    data: filteredCandidates,
+    data: candidates,
     columns: visibleColumns,
     state: { sorting },
     onSortingChange: setSorting,
@@ -303,7 +318,7 @@ export function CandidateTable() {
           />
         </div>
         <span className="shrink-0 text-xs text-zinc-400 tabular-nums">
-          {filteredCandidates.length}{searchQuery ? ` / ${candidates.length}` : ""}
+          {candidates.length}
         </span>
         {loading && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-brand-500" />}
 
@@ -415,7 +430,7 @@ export function CandidateTable() {
           </tbody>
         </table>
 
-        {filteredCandidates.length === 0 && !loading && (
+        {candidates.length === 0 && !loading && (
           <div className="grid h-64 place-items-center px-6 text-center">
             <div>
               {searchQuery ? (
@@ -444,11 +459,15 @@ export function CandidateTable() {
 function RowMenu({
   candidate,
   onOpen,
+  onOpenOriginal,
+  onMarkReviewed,
   onArchive,
   onDeletePermanent,
 }: {
   candidate: Candidate;
   onOpen: () => void;
+  onOpenOriginal?: () => void;
+  onMarkReviewed?: () => void;
   onArchive: () => void;
   onDeletePermanent: () => void;
 }) {
@@ -484,6 +503,24 @@ function RowMenu({
             <UserRound className="h-3.5 w-3.5 text-zinc-400" />
             Voir le profil
           </DropdownMenu.Item>
+          {onOpenOriginal && (
+            <DropdownMenu.Item
+              onSelect={onOpenOriginal}
+              className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 focus:outline-none"
+            >
+              <CopyCheck className="h-3.5 w-3.5 text-amber-600" />
+              Ouvrir l'original
+            </DropdownMenu.Item>
+          )}
+          {onMarkReviewed && (
+            <DropdownMenu.Item
+              onSelect={onMarkReviewed}
+              className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 focus:outline-none"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
+              Marquer comme vérifié
+            </DropdownMenu.Item>
+          )}
           {candidate.email && (
             <DropdownMenu.Item
               onSelect={() => void navigator.clipboard.writeText(candidate.email!)}

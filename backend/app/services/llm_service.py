@@ -38,7 +38,9 @@ Schéma attendu :
       "start_date": "YYYY-MM-DD" | null,
       "end_date": "YYYY-MM-DD" | null
     }}
-  ]
+  ],
+  "role_category": "Frontend" | "Backend" | "Full-Stack" | "Data Engineer" | "Data Scientist" | "DevOps" | "Mobile" | "PM" | "Designer" | "QA" | "Security" | "Other" | null,
+  "cv_language": "fr" | "en" | null
 }}
 
 Règles strictes pour les compétences (skills) :
@@ -46,6 +48,10 @@ Règles strictes pour les compétences (skills) :
 - Exemples valides : "Python", "Gestion de projet", "React", "SQL", "Lean Six Sigma", "Comptabilité", "Node.js", "Management d'équipe"
 - INTERDIT : Copier des phrases entières du texte. INTERDIT : Plus de 4 mots par compétence. INTERDIT : Compétences vagues sans valeur comme "Bonne communication" ou "Travail en équipe".
 - Identifie et normalise les compétences techniques, outils, langues, certifications et savoir-faire métier.
+
+Règles pour role_category : choisis la catégorie qui résume le mieux le profil parmi la liste ci-dessus. Utilise "Other" si aucune ne convient. Ne laisse pas null sauf si le CV est totalement non technique et non managérial.
+
+Règles pour cv_language : détecte la langue principale du CV : "fr" si majoritairement en français, "en" si majoritairement en anglais, null si indéterminé.
 
 Texte du CV :
 ---

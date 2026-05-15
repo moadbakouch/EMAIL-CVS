@@ -16,6 +16,7 @@ from app.routes.candidates import router as candidates_router
 from app.routes.collections import router as collections_router
 from app.routes.documents import router as documents_router
 from app.routes.health import router as health_router
+from app.routes.match import router as match_router
 from app.routes.notes import router as notes_router
 from app.routes.settings import router as settings_router
 from app.routes.setup import router as setup_router
@@ -85,6 +86,7 @@ app.include_router(health_router)
 app.include_router(candidates_router)
 app.include_router(collections_router)
 app.include_router(documents_router)
+app.include_router(match_router)
 app.include_router(notes_router)
 app.include_router(setup_router)
 app.include_router(status_router)
