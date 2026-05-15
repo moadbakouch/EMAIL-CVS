@@ -53,7 +53,7 @@ class Candidate(Base):
     role_category: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     cv_language: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     duplicate_of: Mapped[str | None] = mapped_column(
-        String, ForeignKey("candidates.id"), nullable=True, index=True
+        String, ForeignKey("candidates.id", ondelete="SET NULL"), nullable=True, index=True
     )
     needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 

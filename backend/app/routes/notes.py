@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database.database import get_db
@@ -14,11 +15,12 @@ router = APIRouter(prefix="/api", tags=["notes"])
 def list_notes(candidate_id: str, db: Session = Depends(get_db)) -> list[CandidateNote]:
     if not db.get(Candidate, candidate_id):
         raise HTTPException(404, "Candidate not found")
-    return (
-        db.query(CandidateNote)
-        .filter(CandidateNote.candidate_id == candidate_id)
-        .order_by(CandidateNote.created_at.desc())
-        .all()
+    return list(
+        db.scalars(
+            select(CandidateNote)
+            .where(CandidateNote.candidate_id == candidate_id)
+            .order_by(CandidateNote.created_at.desc())
+        ).all()
     )
 
 
@@ -35,10 +37,12 @@ def create_note(candidate_id: str, body: NoteCreate, db: Session = Depends(get_d
 
 @router.delete("/candidates/{candidate_id}/notes/{note_id}")
 def delete_note(candidate_id: str, note_id: str, db: Session = Depends(get_db)) -> dict:
-    note = db.query(CandidateNote).filter(
-        CandidateNote.id == note_id,
-        CandidateNote.candidate_id == candidate_id,
-    ).first()
+    note = db.scalar(
+        select(CandidateNote).where(
+            CandidateNote.id == note_id,
+            CandidateNote.candidate_id == candidate_id,
+        )
+    )
     if not note:
         raise HTTPException(404, "Note not found")
     db.delete(note)

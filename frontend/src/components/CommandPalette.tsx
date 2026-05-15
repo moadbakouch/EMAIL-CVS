@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { triggerIndexing } from "../lib/api";
 import type { Candidate } from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
+import { fullName } from "../lib/utils";
 
 interface Action {
   id: string;
@@ -11,11 +12,6 @@ interface Action {
   description?: string;
   icon: React.ReactNode;
   run: () => void | Promise<void>;
-}
-
-function fullName(c: Candidate): string {
-  const n = [c.first_name, c.last_name].filter(Boolean).join(" ");
-  return n || c.email || "Unknown";
 }
 
 function matches(text: string, q: string): boolean {

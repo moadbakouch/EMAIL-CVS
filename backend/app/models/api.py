@@ -79,7 +79,7 @@ def _normalize_role(value: Any) -> str | None:
     for alias, role in sorted(_ROLE_ALIASES.items(), key=lambda kv: -len(kv[0])):
         if alias and alias in key_compact:
             return role
-    return "Other"
+    return None
 
 
 def _normalize_language(value: Any) -> str | None:
@@ -91,6 +91,11 @@ def _normalize_language(value: Any) -> str | None:
     if s in ("fr", "français", "francais", "french"):
         return "fr"
     if s in ("en", "english", "anglais"):
+        return "en"
+    # Handle locale codes like "fr-FR", "fr_CA", "en-US", "en_GB"
+    if s.startswith(("fr-", "fr_")):
+        return "fr"
+    if s.startswith(("en-", "en_")):
         return "en"
     return None
 

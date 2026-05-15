@@ -1,5 +1,5 @@
 import * as Popover from "@radix-ui/react-popover";
-import { Briefcase, ChevronRight, Mail, MapPin, MessageSquare, Phone, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Briefcase, ChevronRight, Loader2, Mail, MapPin, MessageSquare, Phone, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
@@ -7,26 +7,12 @@ import "react-pdf/dist/Page/TextLayer.css";
 import { createNote, deleteNote, documentUrl, fetchNotes } from "../lib/api";
 import { ALL_STATUSES, STATUS_CONFIG, TAG_PALETTE, type Candidate, type CandidateNote } from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
+import { buildSummary, fullName } from "../lib/utils";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
   import.meta.url,
 ).toString();
-
-function fullName(c: Candidate): string {
-  const name = [c.first_name, c.last_name].filter(Boolean).join(" ");
-  return name || c.email || "Unknown";
-}
-
-function buildSummary(c: Candidate): string {
-  const role = c.work_history[0]?.job_title ?? c.seniority_level ?? "Consultant";
-  const years = c.years_of_experience != null ? `${c.years_of_experience} ans d'expérience` : "une expérience étendue";
-  const company = c.work_history[0]?.company_name ? ` chez ${c.work_history[0].company_name}` : "";
-  const location = c.location ? ` Basé à ${c.location}.` : "";
-  const topSkills = c.skills.slice(0, 4).map((s) => s.name);
-  const skillLine = topSkills.length ? ` Compétences clés : ${topSkills.join(", ")}.` : "";
-  return `${role} avec ${years}, dernièrement${company}.${location}${skillLine}`;
-}
 
 export function PreviewPane() {
   const candidates = useCandidateStore((s) => s.candidates);
@@ -52,6 +38,9 @@ export function PreviewPane() {
   const [editValue, setEditValue] = useState("");
   const [notes, setNotes] = useState<CandidateNote[]>([]);
   const [noteInput, setNoteInput] = useState("");
+  const [addingTag, setAddingTag] = useState(false);
+  const [addingCollection, setAddingCollection] = useState(false);
+  const [changingStatus, setChangingStatus] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -77,22 +66,37 @@ export function PreviewPane() {
   }
 
   async function handleStatusChange(status: string) {
-    if (!candidate) return;
-    await patchCandidate(candidate.id, { status });
+    if (!candidate || changingStatus) return;
+    setChangingStatus(status);
+    try {
+      await patchCandidate(candidate.id, { status });
+    } finally {
+      setChangingStatus(null);
+    }
   }
 
   async function handleAddTag() {
-    if (!candidate || !newTagName.trim()) return;
-    const tag = await createTag(newTagName.trim(), newTagColour);
-    await addTag(candidate.id, tag.id);
-    setNewTagName("");
+    if (!candidate || !newTagName.trim() || addingTag) return;
+    setAddingTag(true);
+    try {
+      const tag = await createTag(newTagName.trim(), newTagColour);
+      await addTag(candidate.id, tag.id);
+      setNewTagName("");
+    } finally {
+      setAddingTag(false);
+    }
   }
 
   async function handleAddCollection() {
-    if (!candidate || !newColName.trim()) return;
-    const col = await createCollection(newColName.trim());
-    await addToCollection(candidate.id, col.id);
-    setNewColName("");
+    if (!candidate || !newColName.trim() || addingCollection) return;
+    setAddingCollection(true);
+    try {
+      const col = await createCollection(newColName.trim());
+      await addToCollection(candidate.id, col.id);
+      setNewColName("");
+    } finally {
+      setAddingCollection(false);
+    }
   }
 
   function startEdit(field: string, value: string) {
@@ -184,16 +188,21 @@ export function PreviewPane() {
               {ALL_STATUSES.map((s) => {
                 const c = STATUS_CONFIG[s];
                 const active = candidate.status === s;
+                const pending = changingStatus === s;
                 return (
                   <button
                     key={s}
                     type="button"
                     onClick={() => void handleStatusChange(s)}
-                    className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium border transition-colors ${
+                    disabled={!!changingStatus}
+                    className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium border transition-colors disabled:opacity-60 ${
                       active ? `${c.bg} ${c.text} border-transparent` : "border-line bg-white text-zinc-500 hover:bg-zinc-50"
                     }`}
                   >
-                    {active && <span className={`h-1.5 w-1.5 rounded-full ${c.dot}`} />}
+                    {pending
+                      ? <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                      : active && <span className={`h-1.5 w-1.5 rounded-full ${c.dot}`} />
+                    }
                     {c.label}
                   </button>
                 );
@@ -346,9 +355,10 @@ export function PreviewPane() {
                     <button
                       type="button"
                       onClick={() => void handleAddTag()}
-                      className="border border-line px-2 py-1 text-xs hover:bg-zinc-50"
+                      disabled={addingTag || !newTagName.trim()}
+                      className="border border-line px-2 py-1 text-xs hover:bg-zinc-50 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      Ajouter
+                      {addingTag ? <Loader2 className="h-3 w-3 animate-spin" /> : "Ajouter"}
                     </button>
                   </div>
                 </div>
@@ -411,9 +421,10 @@ export function PreviewPane() {
                     <button
                       type="button"
                       onClick={() => void handleAddCollection()}
-                      className="border border-line px-2 py-1 text-xs hover:bg-zinc-50"
+                      disabled={addingCollection || !newColName.trim()}
+                      className="border border-line px-2 py-1 text-xs hover:bg-zinc-50 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      Ajouter
+                      {addingCollection ? <Loader2 className="h-3 w-3 animate-spin" /> : "Ajouter"}
                     </button>
                   </div>
                 </div>

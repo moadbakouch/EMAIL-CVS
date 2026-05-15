@@ -154,14 +154,18 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
     try {
       const tags = await apiFetchTags();
       set({ allTags: tags });
-    } catch { /* silent */ }
+    } catch (err) {
+      console.warn("Failed to fetch tags:", err);
+    }
   },
 
   fetchCollections: async () => {
     try {
       const collections = await apiFetchCollections();
       set({ allCollections: collections });
-    } catch { /* silent */ }
+    } catch (err) {
+      console.warn("Failed to fetch collections:", err);
+    }
   },
 
   findSimilar: async () => {
@@ -429,6 +433,10 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
 
   exportCurrent: async () => {
     const { filters, searchQuery } = get();
-    await apiExport(filters, searchQuery);
+    try {
+      await apiExport(filters, searchQuery);
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : "Échec de l'export CSV." });
+    }
   },
 }));

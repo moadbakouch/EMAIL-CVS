@@ -34,6 +34,7 @@ import {
   ROLE_CATEGORIES,
   SENIORITY_LEVELS,
   STATUS_CONFIG,
+  TAG_PALETTE,
   type CvLanguage,
 } from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
@@ -128,18 +129,24 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
     void fetchCandidates();
   }
 
+  const [indexError, setIndexError] = useState<string | null>(null);
+
   async function handleIndex() {
     setIndexState("loading");
+    setIndexError(null);
     try {
       const { queued } = await triggerIndexing();
       setIndexState({ queued });
       if (queued > 0) {
-        void restartWorkers().catch(() => undefined);
+        void restartWorkers().catch((err: unknown) => {
+          console.warn("Worker restart failed after scan:", err);
+        });
       }
       void fetchCandidates();
       setTimeout(() => setIndexState("idle"), 3000);
-    } catch {
+    } catch (err) {
       setIndexState("idle");
+      setIndexError(err instanceof Error ? err.message : "Échec du scan.");
     }
   }
 
@@ -482,44 +489,43 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
         </section>
 
         {/* Tags filter */}
-        {allTags.length > 0 && (
-          <section>
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-              <TagIcon className="h-3 w-3" /> Étiquettes
-              {filters.selectedTagIds.length > 0 && (
-                <span className="ml-auto text-brand-700">{filters.selectedTagIds.length}</span>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {allTags.map((tag) => {
-                const active = filters.selectedTagIds.includes(tag.id);
-                return (
-                  <div key={tag.id} className="flex items-center gap-0.5">
-                    <button
-                      type="button"
-                      onClick={() => { toggleTagFilter(tag.id); void fetchCandidates(); }}
-                      className="rounded-full px-2 py-0.5 text-xs font-medium border transition-colors"
-                      style={active
-                        ? { backgroundColor: tag.colour + "33", color: tag.colour, borderColor: tag.colour + "66" }
-                        : { backgroundColor: "transparent", color: "#71717a", borderColor: "#e4e4e7" }
-                      }
-                    >
-                      {tag.name}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void deleteTag(tag.id)}
-                      className="opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-red-500 p-0.5"
-                      title="Supprimer l'étiquette"
-                    >
-                      <Trash2 className="h-2.5 w-2.5" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
+        <section>
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+            <TagIcon className="h-3 w-3" /> Étiquettes
+            {filters.selectedTagIds.length > 0 && (
+              <span className="ml-auto text-brand-700">{filters.selectedTagIds.length}</span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {allTags.map((tag) => {
+              const active = filters.selectedTagIds.includes(tag.id);
+              return (
+                <div key={tag.id} className="group/tag flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => { toggleTagFilter(tag.id); void fetchCandidates(); }}
+                    className="rounded-full px-2 py-0.5 text-xs font-medium border transition-colors"
+                    style={active
+                      ? { backgroundColor: tag.colour + "33", color: tag.colour, borderColor: tag.colour + "66" }
+                      : { backgroundColor: "transparent", color: "#71717a", borderColor: "#e4e4e7" }
+                    }
+                  >
+                    {tag.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void deleteTag(tag.id)}
+                    className="opacity-30 group-hover/tag:opacity-100 text-zinc-400 hover:text-red-500 p-0.5 transition-opacity"
+                    title="Supprimer l'étiquette"
+                  >
+                    <Trash2 className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          <NewTagRow />
+        </section>
 
         {/* Collections */}
         <section>
@@ -550,7 +556,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
                 <button
                   type="button"
                   onClick={() => void deleteCollection(col.id)}
-                  className="mr-1 rounded p-1 text-zinc-300 opacity-0 group-hover:opacity-100 hover:text-red-500"
+                  className="mr-1 rounded p-1 text-zinc-300 opacity-30 group-hover:opacity-100 hover:text-red-500 transition-opacity"
                   title="Supprimer la collection"
                 >
                   <Trash2 className="h-3 w-3" />
@@ -610,6 +616,9 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
             {indexState.queued === 0 ? "Tous les CVs déjà indexés" : `${indexState.queued} CV${indexState.queued === 1 ? "" : "s"} en file d'attente`}
           </p>
         )}
+        {indexError && (
+          <p className="text-center text-xs text-red-600">{indexError}</p>
+        )}
         {onRestartBackend && (
           <button
             type="button"
@@ -663,6 +672,72 @@ function TriStateRow({
         {label}
       </span>
       <span className={`text-xs ${stateClass}`}>{stateLabel}</span>
+    </button>
+  );
+}
+
+function NewTagRow() {
+  const createTag = useCandidateStore((s) => s.createTag);
+  const fetchCandidates = useCandidateStore((s) => s.fetchCandidates);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [colour, setColour] = useState<string>(TAG_PALETTE[0]);
+  const [saving, setSaving] = useState(false);
+
+  async function submit() {
+    if (!name.trim()) { setAdding(false); return; }
+    setSaving(true);
+    try {
+      await createTag(name.trim(), colour);
+      void fetchCandidates();
+    } finally {
+      setName("");
+      setColour(TAG_PALETTE[0]);
+      setAdding(false);
+      setSaving(false);
+    }
+  }
+
+  if (adding) {
+    return (
+      <div className="mt-1.5 space-y-1.5">
+        <div className="flex flex-wrap gap-1">
+          {TAG_PALETTE.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setColour(c)}
+              className="h-3.5 w-3.5 rounded-full border-2 transition-transform hover:scale-110"
+              style={{ backgroundColor: c, borderColor: colour === c ? c : "transparent" }}
+            />
+          ))}
+        </div>
+        <div className="flex items-center gap-1">
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => void submit()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void submit();
+              if (e.key === "Escape") setAdding(false);
+            }}
+            placeholder="Nom de l'étiquette"
+            className="flex-1 border border-line px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-300"
+          />
+          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0 text-brand-500" />}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => setAdding(true)}
+      className="mt-1 flex items-center gap-1 rounded px-2 py-1 text-xs text-zinc-400 hover:text-zinc-700"
+    >
+      <Plus className="h-3 w-3" /> Nouvelle étiquette
     </button>
   );
 }

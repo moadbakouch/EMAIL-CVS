@@ -192,6 +192,7 @@ def remove_tag_from_candidate(
     if tag in candidate.tags:
         candidate.tags.remove(tag)
         db.commit()
+        db.refresh(candidate)
     return {"ok": True}
 
 
@@ -221,6 +222,7 @@ def remove_candidate_from_collection(
     if candidate in collection.members:
         collection.members.remove(candidate)
         db.commit()
+        db.refresh(candidate)
     return {"ok": True}
 
 

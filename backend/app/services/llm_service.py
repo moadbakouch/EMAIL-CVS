@@ -43,15 +43,103 @@ Schéma attendu :
   "cv_language": "fr" | "en" | null
 }}
 
-Règles strictes pour les compétences (skills) :
+Règles détaillées par champ :
+
+Email :
+- Extrait uniquement une adresse email valide (format xxx@xxx.xxx).
+- Si plusieurs emails sont présents, préfère l'adresse professionnelle plutôt que Gmail/Yahoo/Hotmail.
+- Retourne null si aucun email valide n'est présent dans le texte.
+
+Phone :
+- Conserve tous les caractères de formatage (+, -, espaces, parenthèses).
+- Si plusieurs numéros sont listés, préfère celui étiqueté "Mobile" ou prends le premier.
+- Ne retourne pas de numéros de fax ou de standard (hotline).
+- Retourne null si aucun numéro de téléphone n'est présent.
+
+Location :
+- Inclut ville ET pays si les deux sont disponibles (ex: "Paris, France", "Montréal, Canada").
+- Utilise la localisation personnelle du candidat, pas l'adresse d'une entreprise.
+- Si plusieurs localisations apparaissent, prends la plus récente ou la plus explicite.
+- Retourne null si aucune localisation personnelle n'est identifiable.
+
+Years of experience :
+- Pour les plages ("2-5 ans d'expérience"), utilise la valeur minimale (2).
+- Pour "5+" ou "plus de 5 ans", utilise le nombre exact (5).
+- Si non explicitement mentionné, estime à partir de la somme des durées de work_history (hors formation académique).
+- Exclut les stages de moins de 3 mois.
+- Retourne null si impossible à déterminer.
+
+Seniority level :
+- "Junior" : 0-2 ans OU titre contient Junior, Stagiaire, Apprenti, Entry-level, Débutant.
+- "Mid" : 2-6 ans OU titre contient Confirmé, Intermediate, Intermédiaire.
+- "Senior" : 6+ ans OU titre contient Senior, Expert, Principal.
+- "Lead" : rôle de management ou mentorat explicite (Team Lead, Tech Lead, Engineering Manager, Responsable technique).
+- Base-toi d'abord sur years_of_experience; utilise les titres comme signal secondaire.
+
+Skills (compétences) :
 - Chaque compétence doit être un terme court et précis, comme il apparaîtrait sur un CV professionnel.
-- Exemples valides : "Python", "Gestion de projet", "React", "SQL", "Lean Six Sigma", "Comptabilité", "Node.js", "Management d'équipe"
-- INTERDIT : Copier des phrases entières du texte. INTERDIT : Plus de 4 mots par compétence. INTERDIT : Compétences vagues sans valeur comme "Bonne communication" ou "Travail en équipe".
-- Identifie et normalise les compétences techniques, outils, langues, certifications et savoir-faire métier.
+- Maximum 4 mots par compétence.
+- SÉPARE HTML et CSS comme deux compétences distinctes. "C++" et "C#" sont chacun une seule compétence.
+- Supprime les numéros de version : "React 18" → "React", "Python 3.11" → "Python".
+- Normalise les variantes courantes : "JS" → "JavaScript", "K8s" → "Kubernetes", "Postgres" → "PostgreSQL", "py" → "Python".
+- INTERDIT : phrases copiées du texte, soft skills génériques sans valeur ("Bonne communication", "Travail en équipe", "Ponctualité"), doublons.
+- Inclut les outils propriétaires inconnus s'ils apparaissent dans un contexte professionnel.
+- Exemples valides : "Python", "React", "Node.js", "SQL", "Docker", "Kubernetes", "Gestion de projet", "Machine Learning", "Management d'équipe", "Google Cloud", "Lean Six Sigma".
 
-Règles pour role_category : choisis la catégorie qui résume le mieux le profil parmi la liste ci-dessus. Utilise "Other" si aucune ne convient. Ne laisse pas null sauf si le CV est totalement non technique et non managérial.
+Work history :
+- Extrait TOUS les postes, y compris les postes simultanés (ex: emploi principal + freelance).
+- Ordonne par start_date décroissant (le plus récent en premier).
+- Format des dates : "YYYY-MM-DD". Si seul l'année est disponible : "2020" → "2020-01-01".
+- Pour les CVs français/ambigus, le format DD/MM/YYYY est prioritaire (01/06/2020 = 1er juin).
+- Si le poste est en cours, utilise null pour end_date (pas la date actuelle, pas "Présent").
+- Ne fusionne jamais deux postes distincts en un seul.
 
-Règles pour cv_language : détecte la langue principale du CV : "fr" si majoritairement en français, "en" si majoritairement en anglais, null si indéterminé.
+Role category :
+- Choisis parmi : Frontend, Backend, Full-Stack, Data Engineer, Data Scientist, DevOps, Mobile, PM, Designer, QA, Security, Other.
+- Utilise "Other" si le profil est technique ou managérial mais n'entre dans aucune catégorie ci-dessus.
+- Utilise null si le profil n'est ni technique ni managérial (ex: comptable, juriste sans lien avec l'IT).
+
+CV language :
+- "fr" si majoritairement en français, "en" si majoritairement en anglais, null si indéterminé.
+
+--- EXEMPLE ---
+CV Texte :
+---
+Marie Leroy
+marie.leroy@techcorp.fr | +33 6 45 67 89 12 | Lyon, France
+
+EXPÉRIENCE
+Senior Data Engineer | DataCorp | Jan 2020 - Présent
+Pipeline ETL sur Google Cloud (BigQuery, Dataflow). Encadrement de 2 data engineers.
+
+Data Analyst | StartupABC | Mar 2018 - Déc 2019
+Analyse de données avec Python et SQL. Tableaux de bord Tableau.
+
+COMPÉTENCES
+Python, SQL, Google Cloud, BigQuery, Dataflow, Apache Spark, dbt, Tableau, Management d'équipe
+
+FORMATION
+Master Data Science | INSA Lyon | 2018
+---
+
+Réponse JSON :
+{{
+  "first_name": "Marie",
+  "last_name": "Leroy",
+  "email": "marie.leroy@techcorp.fr",
+  "phone": "+33 6 45 67 89 12",
+  "location": "Lyon, France",
+  "years_of_experience": 7,
+  "seniority_level": "Senior",
+  "skills": ["Python", "SQL", "Google Cloud", "BigQuery", "Dataflow", "Apache Spark", "dbt", "Tableau", "Management d'équipe"],
+  "work_history": [
+    {{"company": "DataCorp", "title": "Senior Data Engineer", "start_date": "2020-01-01", "end_date": null}},
+    {{"company": "StartupABC", "title": "Data Analyst", "start_date": "2018-03-01", "end_date": "2019-12-31"}}
+  ],
+  "role_category": "Data Engineer",
+  "cv_language": "fr"
+}}
+--- FIN EXEMPLE ---
 
 Texte du CV :
 ---
@@ -101,8 +189,16 @@ def _extract_with_gemini(resume_text: str, api_key: str) -> CandidateExtract:
                 ),
             )
             raw = response.text or ""
-            parsed = parse_json_object(raw)
-            return CandidateExtract.model_validate(parsed)
+            logger.debug("Gemini raw response (first 500 chars): %.500s", raw)
+            try:
+                parsed = parse_json_object(raw)
+                return CandidateExtract.model_validate(parsed)
+            except Exception as parse_exc:
+                logger.error(
+                    "Failed to parse Gemini response: %s | Raw (first 1000): %.1000s",
+                    parse_exc, raw,
+                )
+                raise
         except Exception as exc:
             last_exc = exc
             wait = _gemini_retry_delay(exc)
@@ -133,15 +229,23 @@ def _extract_with_ollama(resume_text: str) -> CandidateExtract:
     response.raise_for_status()
     payload = response.json()
     raw_result = payload.get("response", "")
-    parsed = parse_json_object(raw_result)
-    return CandidateExtract.model_validate(parsed)
+    logger.debug("Ollama raw response (first 500 chars): %.500s", raw_result)
+    try:
+        parsed = parse_json_object(raw_result)
+        return CandidateExtract.model_validate(parsed)
+    except Exception as parse_exc:
+        logger.error(
+            "Failed to parse Ollama response: %s | Raw (first 1000): %.1000s",
+            parse_exc, raw_result,
+        )
+        raise
 
 
 def extract_candidate(resume_text: str) -> CandidateExtract:
     from app.services.user_settings import get_gemini_key
     api_key = get_gemini_key()
     if api_key:
-        logger.debug("Extracting via Gemini 1.5 Pro")
+        logger.debug("Extracting via Gemini")
         return _extract_with_gemini(resume_text, api_key)
     logger.debug("Extracting via Ollama")
     return _extract_with_ollama(resume_text)

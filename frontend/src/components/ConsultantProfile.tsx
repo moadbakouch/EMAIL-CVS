@@ -13,6 +13,7 @@ import {
 import { documentUrl } from "../lib/api";
 import { useCandidateStore } from "../stores/useCandidateStore";
 import type { Candidate } from "../lib/types";
+import { buildSummary, fullName } from "../lib/utils";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 
@@ -23,11 +24,6 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 
 type Tab = "overview" | "history";
 
-function fullName(c: Candidate): string {
-  const name = [c.first_name, c.last_name].filter(Boolean).join(" ");
-  return name || c.email || "Unknown candidate";
-}
-
 function formatDate(value: string | null): string {
   if (!value) return "Présent";
   return new Intl.DateTimeFormat("fr-FR", { month: "short", year: "numeric" }).format(new Date(value));
@@ -35,16 +31,6 @@ function formatDate(value: string | null): string {
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function buildSummary(c: Candidate): string {
-  const role = c.work_history[0]?.job_title ?? c.seniority_level ?? "Consultant";
-  const years = c.years_of_experience != null ? `${c.years_of_experience} ans d'expérience` : "une expérience étendue";
-  const company = c.work_history[0]?.company_name ? ` chez ${c.work_history[0].company_name}` : "";
-  const location = c.location ? ` Basé à ${c.location}.` : "";
-  const topSkills = c.skills.slice(0, 4).map((s) => s.name);
-  const skillLine = topSkills.length ? ` Compétences clés : ${topSkills.join(", ")}.` : "";
-  return `${role} avec ${years}, dernièrement${company}.${location}${skillLine}`;
 }
 
 export function ConsultantProfile() {

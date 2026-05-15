@@ -29,13 +29,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCvUpload } from "../hooks/useCvUpload";
 import { STATUS_CONFIG, type Candidate } from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
+import { fullName } from "../lib/utils";
 
 const SORT_KEY = "cv_table_sort";
-
-function fullName(c: Candidate): string {
-  const n = [c.first_name, c.last_name].filter(Boolean).join(" ");
-  return n || c.email || "Unknown candidate";
-}
 
 function latestTitle(c: Candidate): string {
   return c.work_history[0]?.job_title ?? c.seniority_level ?? "Non renseigné";
@@ -63,6 +59,8 @@ export function CandidateTable() {
   const deleteCandidate = useCandidateStore((s) => s.deleteCandidate);
   const patchCandidate = useCandidateStore((s) => s.patchCandidate);
   const exportCurrent = useCandidateStore((s) => s.exportCurrent);
+  const toggleTagFilter = useCandidateStore((s) => s.toggleTagFilter);
+  const fetchCandidates = useCandidateStore((s) => s.fetchCandidates);
 
   const [sorting, setSorting] = useState<SortingState>(() => {
     try {
@@ -237,13 +235,16 @@ export function CandidateTable() {
           return (
             <div className="flex items-center gap-0.5 flex-wrap">
               {visible.map((t) => (
-                <span
+                <button
                   key={t.id}
-                  className="rounded-full px-1.5 py-0.5 text-xs font-medium"
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); toggleTagFilter(t.id); void fetchCandidates(); }}
+                  title="Filtrer par cette étiquette"
+                  className="rounded-full px-1.5 py-0.5 text-xs font-medium cursor-pointer hover:opacity-70 transition-opacity"
                   style={{ backgroundColor: t.colour + "22", color: t.colour }}
                 >
                   {t.name}
-                </span>
+                </button>
               ))}
               {extra > 0 && <span className="text-xs text-zinc-400">+{extra}</span>}
             </div>
@@ -278,7 +279,7 @@ export function CandidateTable() {
         ),
       },
     ],
-    [selectCandidate, openProfile, patchCandidate, deleteCandidate],
+    [selectCandidate, openProfile, patchCandidate, deleteCandidate, toggleTagFilter, fetchCandidates],
   );
 
   const visibleColumns = columns.filter((col) => {

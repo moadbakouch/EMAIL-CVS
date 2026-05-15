@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -274,18 +275,27 @@ def list_candidates(
             or_(Candidate.phone.is_(None), func.trim(Candidate.phone) == "")
         )
 
-    candidates = list(db.scalars(statement).unique().all())
     if skills:
-        requested = {s.lower() for s in skills}
-        candidates = [c for c in candidates if requested.issubset({s.name.lower() for s in c.skills})]
+        for skill_name in skills:
+            s_lower = skill_name.lower()
+            statement = statement.where(
+                Candidate.skills.any(func.lower(Skill.name) == s_lower)
+            )
     if status:
-        status_set = {s.lower() for s in status}
-        candidates = [c for c in candidates if (c.status or "new").lower() in status_set]
+        status_lower = [s.lower() for s in status]
+        statement = statement.where(
+            func.lower(func.coalesce(Candidate.status, "new")).in_(status_lower)
+        )
     if tag_ids:
-        tag_id_set = set(tag_ids)
-        candidates = [c for c in candidates if tag_id_set.issubset({t.id for t in c.tags})]
+        for tid in tag_ids:
+            statement = statement.where(Candidate.tags.any(Tag.id == tid))
     if collection_id:
-        candidates = [c for c in candidates if any(col.id == collection_id for col in c.collections)]
+        statement = statement.where(
+            Candidate.collections.any(Collection.id == collection_id)
+        )
+
+    candidates = list(db.scalars(statement).unique().all())
+
     if location_contains:
         needles = [normalize_for_keyword_scan(t) for t in location_contains if t and t.strip()]
         if needles:
@@ -343,12 +353,13 @@ def delete_candidate(db: Session, candidate_id: str) -> bool:
         return False
     # CandidateNote has no relationship/cascade on Candidate, and SQLite FK
     # enforcement is off — clean up notes explicitly to avoid orphans.
-    db.query(CandidateNote).filter(CandidateNote.candidate_id == candidate_id).delete(
-        synchronize_session=False
-    )
+    notes_to_delete = list(db.scalars(select(CandidateNote).where(CandidateNote.candidate_id == candidate_id)))
+    for note in notes_to_delete:
+        db.delete(note)
     try:
         from app.services.vector_service import get_lance_table
-        get_lance_table().delete(f"id = '{candidate_id}'")
+        if re.fullmatch(r"[0-9a-f-]{36}", candidate_id):
+            get_lance_table().delete(f"id = '{candidate_id}'")
     except Exception:
         pass
     db.delete(candidate)
