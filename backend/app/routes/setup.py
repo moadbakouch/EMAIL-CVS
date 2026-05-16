@@ -4,9 +4,16 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+from pathlib import Path
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -101,26 +108,46 @@ async def pull_model(body: PullRequest) -> StreamingResponse:
     return StreamingResponse(stream(), media_type="text/event-stream")
 
 
-_OLLAMA_DARWIN_URL = "https://github.com/ollama/ollama/releases/latest/download/ollama-darwin"
+# Ollama no longer ships a bare `ollama-darwin` binary; the macOS release asset
+# is now a flat tarball (the `ollama` binary alongside its dylibs). Download the
+# tgz and extract everything into DATA_DIR/bin so the binary finds its libs.
+_OLLAMA_DARWIN_URL = "https://github.com/ollama/ollama/releases/latest/download/ollama-darwin.tgz"
+
+
+def _extract_ollama_tgz(archive: str, dest_dir: Path) -> None:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive, "r:gz") as tar:
+        # filter="data" (Python 3.9.17+/3.11.4+) blocks path traversal and
+        # strips unsafe members — the archive is flat, no leading directory.
+        tar.extractall(dest_dir, filter="data")
+    binary = dest_dir / "ollama"
+    if not binary.is_file():
+        raise RuntimeError("archive did not contain an 'ollama' binary")
+    binary.chmod(0o755)
 
 
 @router.post("/download-ollama")
 async def download_ollama() -> StreamingResponse:
-    """Download the Ollama binary to DATA_DIR/bin/ollama, streaming SSE progress."""
+    """Download the Ollama macOS tarball and extract it into DATA_DIR/bin,
+    streaming SSE download progress."""
 
     async def stream():
-        dest = _DATA_DIR / "bin" / "ollama"
-        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest_dir = _DATA_DIR / "bin"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        tmp_path: str | None = None
         try:
-            async with httpx.AsyncClient(timeout=None, follow_redirects=True) as client:
-                async with client.stream("GET", _OLLAMA_DARWIN_URL) as resp:
-                    resp.raise_for_status()
-                    total = int(resp.headers.get("content-length", 0))
-                    received = 0
-                    last_pct = -1
-                    with dest.open("wb") as f:
+            with tempfile.NamedTemporaryFile(
+                suffix=".tgz", dir=str(dest_dir), delete=False
+            ) as tmp:
+                tmp_path = tmp.name
+                async with httpx.AsyncClient(timeout=None, follow_redirects=True) as client:
+                    async with client.stream("GET", _OLLAMA_DARWIN_URL) as resp:
+                        resp.raise_for_status()
+                        total = int(resp.headers.get("content-length", 0))
+                        received = 0
+                        last_pct = -1
                         async for chunk in resp.aiter_bytes(65536):
-                            f.write(chunk)
+                            tmp.write(chunk)
                             received += len(chunk)
                             if total:
                                 pct = int(received * 100 / total)
@@ -128,9 +155,90 @@ async def download_ollama() -> StreamingResponse:
                                     last_pct = pct
                                     yield f"data: {json.dumps({'progress': pct})}\n\n"
                                     await asyncio.sleep(0)
-            dest.chmod(0o755)
+
+            yield f"data: {json.dumps({'status': 'Extraction…'})}\n\n"
+            await asyncio.to_thread(_extract_ollama_tgz, tmp_path, dest_dir)
             yield f"data: {json.dumps({'done': True})}\n\n"
         except Exception as exc:
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
 
     return StreamingResponse(stream(), media_type="text/event-stream")
+
+
+# Port chosen to match run.py's frozen convention — avoids clashing with a
+# user-installed Ollama on the default 11434.
+_OLLAMA_HOST = "127.0.0.1:11435"
+_OLLAMA_URL = f"http://{_OLLAMA_HOST}"
+_ollama_proc: subprocess.Popen | None = None  # type: ignore[type-arg]
+
+
+def _find_ollama_binary() -> Path | None:
+    """Locate an Ollama binary: bundled next to the frozen exe, or one the
+    setup UI downloaded to DATA_DIR/bin."""
+    search_dirs = [_DATA_DIR / "bin"]
+    if getattr(sys, "frozen", False):
+        search_dirs.insert(0, Path(sys.executable).parent)
+    for name in ("ollama-aarch64-apple-darwin", "ollama-x86_64-apple-darwin", "ollama"):
+        for d in search_dirs:
+            p = d / name
+            if p.is_file():
+                return p
+    return None
+
+
+def _spawn_ollama(binary: Path) -> None:
+    global _ollama_proc
+    models_dir = _DATA_DIR / "ollama_models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env["OLLAMA_HOST"] = _OLLAMA_HOST
+    env["OLLAMA_MODELS"] = str(models_dir)
+    _ollama_proc = subprocess.Popen(
+        [str(binary), "serve"],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    _ollama_proc.wait()
+
+
+@router.post("/start-ollama")
+async def start_ollama() -> dict:
+    """Spawn the downloaded Ollama server on demand and wait until it responds.
+
+    Avoids needing a full backend/sidecar restart: run.py only starts a bundled
+    Ollama once at process boot, so a binary fetched afterwards via
+    /download-ollama would otherwise never run. We set OLLAMA_URL in the
+    environment so get_settings() (status check + llm_service) targets the
+    freshly-started server.
+    """
+    global _ollama_proc
+
+    # Already up (either started here earlier, or a server is reachable)?
+    if _ollama_proc is not None and _ollama_proc.poll() is None:
+        os.environ["OLLAMA_URL"] = _OLLAMA_URL
+        return {"ok": True, "ollama_url": _OLLAMA_URL, "already_running": True}
+
+    binary = _find_ollama_binary()
+    if binary is None:
+        raise HTTPException(404, "Binaire Ollama introuvable — téléchargez-le d'abord.")
+
+    os.environ["OLLAMA_URL"] = _OLLAMA_URL
+    threading.Thread(target=_spawn_ollama, args=(binary,), daemon=True).start()
+
+    # Wait for the server to accept connections (up to ~30s).
+    for _ in range(60):
+        try:
+            async with httpx.AsyncClient(timeout=2) as client:
+                await client.get(_OLLAMA_URL)
+            return {"ok": True, "ollama_url": _OLLAMA_URL}
+        except Exception:
+            await asyncio.sleep(0.5)
+
+    raise HTTPException(504, "Ollama n'a pas démarré dans le délai imparti.")

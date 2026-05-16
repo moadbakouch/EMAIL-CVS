@@ -24,6 +24,7 @@ import {
   Trash2,
   Upload,
   UserRound,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCvUpload } from "../hooks/useCvUpload";
@@ -51,10 +52,14 @@ export function CandidateTable() {
   const loading = useCandidateStore((s) => s.loading);
   const error = useCandidateStore((s) => s.error);
   const selectedCandidateId = useCandidateStore((s) => s.selectedCandidateId);
+  const selectedIds = useCandidateStore((s) => s.selectedIds);
   const searchQuery = useCandidateStore((s) => s.searchQuery);
   const setSearchQuery = useCandidateStore((s) => s.setSearchQuery);
   const selectCandidate = useCandidateStore((s) => s.selectCandidate);
-  const deselectCandidate = useCandidateStore((s) => s.deselectCandidate);
+  const toggleInSelection = useCandidateStore((s) => s.toggleInSelection);
+  const selectRange = useCandidateStore((s) => s.selectRange);
+  const selectAll = useCandidateStore((s) => s.selectAll);
+  const clearSelection = useCandidateStore((s) => s.clearSelection);
   const openProfile = useCandidateStore((s) => s.openProfile);
   const deleteCandidate = useCandidateStore((s) => s.deleteCandidate);
   const patchCandidate = useCandidateStore((s) => s.patchCandidate);
@@ -80,6 +85,8 @@ export function CandidateTable() {
   const { state: uploadState, upload } = useCvUpload();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const tableBodyRef = useRef<HTMLTableSectionElement>(null);
+  const orderedIdsRef = useRef<string[]>([]);
+  const selSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const toggleCol = useCallback((id: string) => {
     setColVisible((prev) => {
@@ -112,12 +119,18 @@ export function CandidateTable() {
           searchInputRef.current.blur();
           return;
         }
-        deselectCandidate();
+        clearSelection();
         return;
       }
       if (inInput) return;
 
-      const ids = candidates.map((c) => c.id);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        selectAll(orderedIdsRef.current);
+        return;
+      }
+
+      const ids = orderedIdsRef.current;
       const idx = ids.indexOf(selectedCandidateId ?? "");
 
       if (e.key === "ArrowDown") {
@@ -134,7 +147,7 @@ export function CandidateTable() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [candidates, selectedCandidateId, selectCandidate, deselectCandidate, openProfile]);
+  }, [selectedCandidateId, selectCandidate, clearSelection, selectAll, openProfile]);
 
   // Scroll selected row into view
   useEffect(() => {
@@ -297,6 +310,9 @@ export function CandidateTable() {
     getSortedRowModel: getSortedRowModel(),
   });
 
+  const orderedRows = table.getRowModel().rows;
+  orderedIdsRef.current = orderedRows.map((r) => r.original.id);
+
   return (
     <section
       className="relative flex h-full min-h-0 flex-col"
@@ -318,9 +334,24 @@ export function CandidateTable() {
             className="h-8 w-full rounded-xl border border-line/60 bg-white/60 pl-8 pr-3 text-sm placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:bg-white/90 transition-all"
           />
         </div>
-        <span className="shrink-0 text-xs text-zinc-400 tabular-nums">
-          {candidates.length}
-        </span>
+        {selectedIds.length > 1 ? (
+          <span className="flex shrink-0 items-center gap-1 rounded-full bg-brand-100 px-2 py-0.5 text-xs font-medium text-brand-700 tabular-nums">
+            {selectedIds.length} sélectionnés
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="grid h-3.5 w-3.5 place-items-center rounded-full hover:bg-brand-200"
+              title="Effacer la sélection (Échap)"
+              aria-label="Effacer la sélection"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </span>
+        ) : (
+          <span className="shrink-0 text-xs text-zinc-400 tabular-nums">
+            {candidates.length}
+          </span>
+        )}
         {loading && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-brand-500" />}
 
         {/* Column visibility */}
@@ -404,20 +435,32 @@ export function CandidateTable() {
               </tr>
             ))}
           </thead>
-          <tbody ref={tableBodyRef}>
-            {table.getRowModel().rows.map((row) => {
-              const isSelected = selectedCandidateId === row.original.id;
+          <tbody ref={tableBodyRef} className="select-none">
+            {orderedRows.map((row) => {
+              const id = row.original.id;
+              const isSelected = selSet.has(id);
+              const isActive = selectedCandidateId === id;
               return (
                 <tr
                   key={row.id}
-                  data-id={row.original.id}
-                  onClick={() => {
-                    if (isSelected) deselectCandidate();
-                    else selectCandidate(row.original.id);
+                  data-id={id}
+                  onMouseDown={(e) => {
+                    // Stop the browser's native text/range selection when
+                    // shift- or cmd/ctrl-clicking rows.
+                    if (e.shiftKey || e.metaKey || e.ctrlKey) e.preventDefault();
                   }}
-                  onDoubleClick={() => { selectCandidate(row.original.id); openProfile(); }}
+                  onClick={(e) => {
+                    if (e.shiftKey) selectRange(orderedIdsRef.current, id);
+                    else if (e.metaKey || e.ctrlKey) toggleInSelection(id);
+                    else selectCandidate(id);
+                  }}
+                  onDoubleClick={() => { selectCandidate(id); openProfile(); }}
                   className={`group cursor-pointer border-b border-line/40 transition-colors ${
-                    isSelected ? "bg-brand-50/80" : "hover:bg-black/[0.025]"
+                    isSelected
+                      ? isActive
+                        ? "bg-brand-100/80"
+                        : "bg-brand-50/80"
+                      : "hover:bg-black/[0.025]"
                   }`}
                 >
                   {row.getVisibleCells().map((cell) => (

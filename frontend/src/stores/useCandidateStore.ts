@@ -28,6 +28,8 @@ interface CandidateState {
   filters: CandidateFilters;
   searchQuery: string;
   selectedCandidateId: string | null;
+  selectedIds: string[];
+  selectionAnchorId: string | null;
   viewMode: ViewMode;
   loading: boolean;
   error: string | null;
@@ -56,6 +58,10 @@ interface CandidateState {
 
   selectCandidate: (candidateId: string) => void;
   deselectCandidate: () => void;
+  toggleInSelection: (candidateId: string) => void;
+  selectRange: (orderedIds: string[], toId: string) => void;
+  selectAll: (orderedIds: string[]) => void;
+  clearSelection: () => void;
   openProfile: (candidateId?: string) => void;
   closeProfile: () => void;
   setSelectedCandidateId: (candidateId: string | null) => void;
@@ -106,6 +112,8 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
   filters: { ...DEFAULT_FILTERS },
   searchQuery: "",
   selectedCandidateId: null,
+  selectedIds: [],
+  selectionAnchorId: null,
   viewMode: "list",
   loading: false,
   error: null,
@@ -135,16 +143,24 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
         duplicatesOnly: filters.duplicatesOnly,
         needsReviewOnly: filters.needsReviewOnly,
       });
-      set((state) => ({
-        candidates: payload.candidates,
-        skills: payload.skills,
-        loading: false,
-        selectedCandidateId:
-          state.selectedCandidateId &&
-          payload.candidates.some((c) => c.id === state.selectedCandidateId)
-            ? state.selectedCandidateId
-            : null,
-      }));
+      set((state) => {
+        const present = new Set(payload.candidates.map((c) => c.id));
+        const selectedIds = state.selectedIds.filter((id) => present.has(id));
+        return {
+          candidates: payload.candidates,
+          skills: payload.skills,
+          loading: false,
+          selectedCandidateId:
+            state.selectedCandidateId && present.has(state.selectedCandidateId)
+              ? state.selectedCandidateId
+              : null,
+          selectedIds,
+          selectionAnchorId:
+            state.selectionAnchorId && present.has(state.selectionAnchorId)
+              ? state.selectionAnchorId
+              : null,
+        };
+      });
     } catch (error) {
       set({ loading: false, error: error instanceof Error ? error.message : "Unable to fetch candidates." });
     }
@@ -347,8 +363,67 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
     void get().fetchCandidates();
   },
 
-  selectCandidate: (candidateId) => set({ selectedCandidateId: candidateId, viewMode: "list" }),
-  deselectCandidate: () => set({ selectedCandidateId: null, viewMode: "list" }),
+  selectCandidate: (candidateId) =>
+    set({
+      selectedCandidateId: candidateId,
+      selectedIds: [candidateId],
+      selectionAnchorId: candidateId,
+      viewMode: "list",
+    }),
+  deselectCandidate: () =>
+    set({
+      selectedCandidateId: null,
+      selectedIds: [],
+      selectionAnchorId: null,
+      viewMode: "list",
+    }),
+  toggleInSelection: (candidateId) =>
+    set((state) => {
+      const has = state.selectedIds.includes(candidateId);
+      const selectedIds = has
+        ? state.selectedIds.filter((id) => id !== candidateId)
+        : [...state.selectedIds, candidateId];
+      const selectedCandidateId = has
+        ? selectedIds[selectedIds.length - 1] ?? null
+        : candidateId;
+      return {
+        selectedIds,
+        selectedCandidateId,
+        selectionAnchorId: has ? state.selectionAnchorId : candidateId,
+        viewMode: "list",
+      };
+    }),
+  selectRange: (orderedIds, toId) =>
+    set((state) => {
+      const anchor = state.selectionAnchorId ?? state.selectedCandidateId ?? toId;
+      const a = orderedIds.indexOf(anchor);
+      const b = orderedIds.indexOf(toId);
+      if (a === -1 || b === -1) {
+        return {
+          selectedIds: [toId],
+          selectedCandidateId: toId,
+          selectionAnchorId: toId,
+          viewMode: "list",
+        };
+      }
+      const [lo, hi] = a <= b ? [a, b] : [b, a];
+      return {
+        selectedIds: orderedIds.slice(lo, hi + 1),
+        selectedCandidateId: toId,
+        selectionAnchorId: anchor,
+        viewMode: "list",
+      };
+    }),
+  selectAll: (orderedIds) =>
+    set((state) => ({
+      selectedIds: orderedIds,
+      selectedCandidateId:
+        state.selectedCandidateId ?? orderedIds[orderedIds.length - 1] ?? null,
+      selectionAnchorId: state.selectionAnchorId ?? orderedIds[0] ?? null,
+      viewMode: "list",
+    })),
+  clearSelection: () =>
+    set({ selectedCandidateId: null, selectedIds: [], selectionAnchorId: null }),
   openProfile: (candidateId) =>
     set((state) => ({
       viewMode: "profile",
@@ -367,6 +442,8 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
     set((state) => ({
       candidates: state.candidates.filter((c) => c.id !== candidateId),
       selectedCandidateId: state.selectedCandidateId === candidateId ? null : state.selectedCandidateId,
+      selectedIds: state.selectedIds.filter((id) => id !== candidateId),
+      selectionAnchorId: state.selectionAnchorId === candidateId ? null : state.selectionAnchorId,
     }));
   },
 

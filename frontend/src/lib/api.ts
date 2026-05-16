@@ -260,6 +260,13 @@ export async function fetchSetupStatus(): Promise<SetupStatus> {
   return response.data;
 }
 
+export async function startOllama(): Promise<{ ok: boolean; ollama_url: string; already_running?: boolean }> {
+  const response = await api.post<{ ok: boolean; ollama_url: string; already_running?: boolean }>(
+    "/api/setup/start-ollama",
+  );
+  return response.data;
+}
+
 export function downloadOllamaStream(
   onProgress: (data: { progress?: number; done?: boolean; error?: string }) => void,
 ): () => void {
