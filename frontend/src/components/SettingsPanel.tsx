@@ -1,8 +1,15 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { Check, Mail, Settings, Type, X } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, Circle, Download, Loader2, Mail, Play, Settings, Type, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { disconnectGmail, fetchSettings, saveSettings, startGmailAuth } from "../lib/api";
-import type { UserSettings } from "../lib/types";
+import { disconnectGmail, downloadOllamaStream, fetchSettings, fetchSetupStatus, pullModelStream, saveSettings, startGmailAuth, startOllama } from "../lib/api";
+import type { SetupStatus, UserSettings } from "../lib/types";
+
+const PULL_MODELS = [
+  { id: "qwen2.5-coder:7b", label: "Qwen 2.5 Coder 7B", size: "~4,5 Go" },
+  { id: "llama3.2:3b", label: "Llama 3.2 3B", size: "~2 Go" },
+];
+
+type OllamaPhase = "idle" | "downloading" | "starting" | "pulling" | "done" | "error";
 
 const FONT_SIZE_MAP: Record<string, string> = { small: "14px", medium: "16px", large: "18px" };
 
@@ -20,6 +27,17 @@ export function SettingsPanel() {
   const [gmailConnecting, setGmailConnecting] = useState(false);
   const gmailPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // Ollama state
+  const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
+  const [ollamaPhase, setOllamaPhase] = useState<OllamaPhase>("idle");
+  const [downloadPct, setDownloadPct] = useState(0);
+  const [pullPct, setPullPct] = useState(0);
+  const [pullStatusMsg, setPullStatusMsg] = useState("");
+  const [selectedPullModel, setSelectedPullModel] = useState(PULL_MODELS[0].id);
+  const [ollamaError, setOllamaError] = useState<string | null>(null);
+  const [showModelPull, setShowModelPull] = useState(false);
+  const ollamaAbortsRef = useRef<(() => void)[]>([]);
+
   useEffect(() => {
     if (!open) return;
     void fetchSettings().then((s) => {
@@ -28,10 +46,80 @@ export function SettingsPanel() {
       setFontSize(s.font_size ?? "medium");
       applyFontSize(s.font_size ?? "medium");
     });
+    void fetchSetupStatus().then(setSetupStatus);
     return () => {
       if (gmailPollRef.current) clearInterval(gmailPollRef.current);
     };
   }, [open]);
+
+  async function handleDownloadOllama() {
+    setOllamaError(null);
+    ollamaAbortsRef.current = [];
+    try {
+      setOllamaPhase("downloading");
+      setDownloadPct(0);
+      await new Promise<void>((resolve, reject) => {
+        const abort = downloadOllamaStream((d) => {
+          if (d.error) reject(new Error(d.error));
+          else if (d.done) resolve();
+          else if (d.progress !== undefined) setDownloadPct(d.progress);
+        });
+        ollamaAbortsRef.current.push(abort);
+      });
+      setOllamaPhase("starting");
+      await startOllama();
+      const updated = await fetchSetupStatus();
+      setSetupStatus(updated);
+      setOllamaPhase("idle");
+    } catch (e) {
+      setOllamaError(e instanceof Error ? e.message : "Échec du téléchargement.");
+      setOllamaPhase("error");
+    }
+  }
+
+  async function handleStartOllama() {
+    setOllamaError(null);
+    try {
+      setOllamaPhase("starting");
+      await startOllama();
+      const updated = await fetchSetupStatus();
+      setSetupStatus(updated);
+      setOllamaPhase("idle");
+    } catch (e) {
+      setOllamaError(e instanceof Error ? e.message : "Impossible de démarrer Ollama.");
+      setOllamaPhase("error");
+    }
+  }
+
+  async function handlePullModel() {
+    setOllamaError(null);
+    ollamaAbortsRef.current = [];
+    try {
+      setOllamaPhase("pulling");
+      setPullPct(0);
+      setPullStatusMsg("Préparation…");
+      await new Promise<void>((resolve, reject) => {
+        const abort = pullModelStream(selectedPullModel, (d) => {
+          if (d.error) reject(new Error(d.error));
+          else if (d.done) resolve();
+          else {
+            if (d.status) setPullStatusMsg(d.status);
+            if (d.completed !== undefined && d.total) setPullPct(Math.round((d.completed / d.total) * 100));
+          }
+        });
+        ollamaAbortsRef.current.push(abort);
+      });
+      const updated = await fetchSetupStatus();
+      setSetupStatus(updated);
+      setOllamaPhase("idle");
+      setShowModelPull(false);
+    } catch (e) {
+      setOllamaError(e instanceof Error ? e.message : "Échec du téléchargement du modèle.");
+      setOllamaPhase("error");
+    }
+  }
+
+  const ollamaBusy = ollamaPhase === "downloading" || ollamaPhase === "starting" || ollamaPhase === "pulling";
 
   async function handleSave() {
     setSaving(true);
@@ -95,7 +183,7 @@ export function SettingsPanel() {
 
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/20 backdrop-blur-md" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-line/50 bg-white/92 backdrop-blur-3xl p-6 shadow-float focus:outline-none">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-line/50 bg-white/92 backdrop-blur-3xl p-6 shadow-float focus:outline-none max-h-[90vh] overflow-y-auto">
           <div className="mb-5 flex items-center justify-between">
             <Dialog.Title className="text-base font-semibold">Paramètres</Dialog.Title>
             <Dialog.Close asChild>
@@ -111,6 +199,129 @@ export function SettingsPanel() {
             <span className="text-zinc-700">
               {provider === "gemini" ? "Utilise Gemini 2.0 Flash" : "Utilise Ollama en local"}
             </span>
+          </div>
+
+          {/* Ollama section */}
+          <div className="mb-5 space-y-3 rounded-xl border border-line bg-zinc-50/60 p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Ollama (IA locale)</span>
+              {setupStatus && (
+                <span className={`flex items-center gap-1.5 text-xs font-medium ${setupStatus.ollama_ready ? "text-green-700" : "text-zinc-500"}`}>
+                  {setupStatus.ollama_ready
+                    ? <><CheckCircle2 className="h-3.5 w-3.5 text-green-600" /> Actif</>
+                    : <><Circle className="h-3.5 w-3.5" /> Inactif</>}
+                </span>
+              )}
+            </div>
+
+            {/* Models list */}
+            {setupStatus && setupStatus.models.length > 0 && (
+              <div className="space-y-1">
+                {setupStatus.models.map((m) => (
+                  <div key={m} className="flex items-center gap-2 rounded-lg bg-white border border-line px-2.5 py-1.5 text-xs text-zinc-700">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <span className="font-mono">{m}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Error */}
+            {ollamaError && ollamaPhase === "error" && (
+              <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{ollamaError}</p>
+            )}
+
+            {/* In-progress feedback */}
+            {ollamaBusy && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-xs text-zinc-600">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-600" />
+                  {ollamaPhase === "downloading" && `Téléchargement d'Ollama… ${downloadPct}%`}
+                  {ollamaPhase === "starting" && "Démarrage d'Ollama…"}
+                  {ollamaPhase === "pulling" && `Téléchargement du modèle… ${pullPct}% — ${pullStatusMsg}`}
+                </div>
+                {(ollamaPhase === "downloading" || ollamaPhase === "pulling") && (
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200">
+                    <div
+                      className="h-full rounded-full bg-brand-600 transition-all duration-300 ease-out"
+                      style={{ width: `${ollamaPhase === "downloading" ? downloadPct : pullPct}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Actions */}
+            {!ollamaBusy && setupStatus && (
+              <div className="space-y-2">
+                {!setupStatus.ollama_ready && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadOllama()}
+                    className="flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-brand-700 text-xs font-medium text-white hover:bg-brand-800"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Télécharger Ollama (~300 Mo)
+                  </button>
+                )}
+                {setupStatus.ollama_ready && !showModelPull && (
+                  <button
+                    type="button"
+                    onClick={() => setShowModelPull(true)}
+                    className="flex h-8 w-full items-center justify-center gap-1.5 rounded-xl border border-line text-xs font-medium text-zinc-600 hover:bg-white"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Télécharger un modèle
+                    <ChevronDown className="h-3 w-3" />
+                  </button>
+                )}
+                {setupStatus.ollama_ready && showModelPull && (
+                  <div className="space-y-2">
+                    <div className="space-y-1">
+                      {PULL_MODELS.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setSelectedPullModel(m.id)}
+                          className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors ${selectedPullModel === m.id ? "border-brand-500 bg-brand-50 text-brand-800" : "border-line text-zinc-600 hover:bg-white"}`}
+                        >
+                          <span className={`h-3 w-3 shrink-0 rounded-full border ${selectedPullModel === m.id ? "border-brand-600 bg-brand-600" : "border-zinc-300"}`} />
+                          <span className="font-mono font-medium">{m.label}</span>
+                          <span className="ml-auto text-zinc-400">{m.size}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handlePullModel()}
+                        className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-700 text-xs font-medium text-white hover:bg-brand-800"
+                      >
+                        <Play className="h-3 w-3" />
+                        Télécharger
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowModelPull(false)}
+                        className="flex h-8 items-center justify-center rounded-xl border border-line px-3 text-xs text-zinc-500 hover:bg-white"
+                      >
+                        Annuler
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {!setupStatus.ollama_ready && ollamaPhase === "error" && (
+                  <button
+                    type="button"
+                    onClick={() => void handleStartOllama()}
+                    className="flex h-8 w-full items-center justify-center gap-1.5 rounded-xl border border-line text-xs text-zinc-600 hover:bg-white"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    Démarrer Ollama (déjà installé)
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Gemini key section */}

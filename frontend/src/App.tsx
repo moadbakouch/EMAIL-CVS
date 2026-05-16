@@ -110,7 +110,7 @@ export default function App() {
     }
     await new Promise((r) => window.setTimeout(r, 1200));
     sidecarRef.current = await startBackendSidecar();
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 60; i++) {
       try {
         const payload = await fetchHealth();
         setHealth(payload);
@@ -133,7 +133,7 @@ export default function App() {
     let cancelled = false;
     async function boot() {
       sidecarRef.current = await startBackendSidecar();
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 60; i++) {
         try {
           const payload = await fetchHealth();
           if (cancelled) return;

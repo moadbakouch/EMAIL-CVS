@@ -35,10 +35,13 @@ settings = get_settings()
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     init_db()
     ensure_vector_table()
-    get_embedding_model()
 
     queue: asyncio.Queue[Path] = asyncio.Queue()
-    tasks: list[asyncio.Task[None]] = [asyncio.create_task(resume_worker(queue))]
+    # Load embedding model in background so uvicorn accepts connections immediately
+    tasks: list[asyncio.Task[None]] = [
+        asyncio.create_task(asyncio.to_thread(get_embedding_model)),
+        asyncio.create_task(resume_worker(queue)),
+    ]
     watcher: WatcherRuntime | None = None
 
     existing = await asyncio.to_thread(_get_unprocessed_pdfs, settings.resumes_dir)
