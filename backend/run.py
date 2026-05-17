@@ -112,13 +112,27 @@ def _wait_for_ollama(url: str, retries: int = 40) -> bool:
     return False
 
 
-ollama_bin = _find_ollama()
-if ollama_bin is not None:
-    models_dir = DATA_DIR / "ollama_models"
-    models_dir.mkdir(parents=True, exist_ok=True)
-    os.environ.setdefault("OLLAMA_URL", "http://127.0.0.1:11435")
-    threading.Thread(target=_run_ollama, args=(ollama_bin, models_dir), daemon=True).start()
-    _wait_for_ollama("http://127.0.0.1:11435")
+def _system_ollama_alive() -> bool:
+    """A working official/brew Ollama on the default port is far more reliable
+    than our flat-extracted bundled copy (whose Metal runner often won't start).
+    Prefer it; only fall back to the bundled binary if nothing is serving."""
+    try:
+        urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=2)
+        return True
+    except (urllib.error.URLError, OSError):
+        return False
+
+
+if _system_ollama_alive():
+    os.environ.setdefault("OLLAMA_URL", "http://127.0.0.1:11434")
+else:
+    ollama_bin = _find_ollama()
+    if ollama_bin is not None:
+        models_dir = DATA_DIR / "ollama_models"
+        models_dir.mkdir(parents=True, exist_ok=True)
+        os.environ.setdefault("OLLAMA_URL", "http://127.0.0.1:11435")
+        threading.Thread(target=_run_ollama, args=(ollama_bin, models_dir), daemon=True).start()
+        _wait_for_ollama("http://127.0.0.1:11435")
 
 
 # ---------------------------------------------------------------------------
