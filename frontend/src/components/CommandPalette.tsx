@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Download, Loader2, RefreshCw, RotateCcw, Search, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { triggerIndexing } from "../lib/api";
+import { restartWorkers, triggerIndexing } from "../lib/api";
 import type { Candidate } from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
 import { fullName } from "../lib/utils";
@@ -28,6 +28,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const selectCandidate = useCandidateStore((s) => s.selectCandidate);
   const resetFilters = useCandidateStore((s) => s.resetFilters);
   const exportCurrent = useCandidateStore((s) => s.exportCurrent);
+  const refreshAfterIndexing = useCandidateStore((s) => s.refreshAfterIndexing);
 
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -61,11 +62,19 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       icon: scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />,
       run: async () => {
         setScanning(true);
-        try { await triggerIndexing(); } finally { setScanning(false); }
+        try {
+          const { queued } = await triggerIndexing();
+          if (queued > 0) {
+            void restartWorkers().catch((err: unknown) => {
+              console.warn("Worker restart failed after command palette scan:", err);
+            });
+          }
+          refreshAfterIndexing();
+        } finally { setScanning(false); }
         onClose();
       },
     },
-  ], [resetFilters, exportCurrent, onClose, scanning]);
+  ], [resetFilters, exportCurrent, onClose, scanning, refreshAfterIndexing]);
 
   const filteredActions = useMemo(
     () => (query ? actions.filter((a) => matches(a.label + " " + (a.description ?? ""), query)) : actions),

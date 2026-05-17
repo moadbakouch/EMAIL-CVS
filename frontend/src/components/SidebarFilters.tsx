@@ -67,6 +67,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
   const cycleDuplicatesOnly = useCandidateStore((s) => s.cycleDuplicatesOnly);
   const cycleNeedsReviewOnly = useCandidateStore((s) => s.cycleNeedsReviewOnly);
   const fetchCandidates = useCandidateStore((s) => s.fetchCandidates);
+  const refreshAfterIndexing = useCandidateStore((s) => s.refreshAfterIndexing);
   const resetFilters = useCandidateStore((s) => s.resetFilters);
   const deleteCollection = useCandidateStore((s) => s.deleteCollection);
   const deleteTag = useCandidateStore((s) => s.deleteTag);
@@ -142,7 +143,7 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
           console.warn("Worker restart failed after scan:", err);
         });
       }
-      void fetchCandidates();
+      refreshAfterIndexing();
       setTimeout(() => setIndexState("idle"), 3000);
     } catch (err) {
       setIndexState("idle");

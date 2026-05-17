@@ -5,8 +5,11 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, File, Request, UploadFile
+from sqlalchemy import func, select
 
+from app.database.database import SessionLocal
 from app.config import get_settings
+from app.models.schema import Candidate, IngestedFile
 from app.services.watcher_service import _get_unprocessed_pdfs, resume_worker
 
 router = APIRouter(prefix="/api", tags=["status"])
@@ -18,7 +21,15 @@ def processing_status(request: Request) -> dict[str, int]:
     queue = getattr(request.app.state, "resume_queue", None)
     pending = queue.qsize() if queue else 0
     total_files = len(list(settings.resumes_dir.glob("*.pdf")))
-    return {"pending": pending, "total_files": total_files}
+    with SessionLocal() as db:
+        candidate_count = db.scalar(select(func.count()).select_from(Candidate)) or 0
+        ingested_files = db.scalar(select(func.count()).select_from(IngestedFile)) or 0
+    return {
+        "pending": pending,
+        "total_files": total_files,
+        "candidate_count": candidate_count,
+        "ingested_files": ingested_files,
+    }
 
 
 @router.post("/index")

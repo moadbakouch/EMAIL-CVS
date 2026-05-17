@@ -9,7 +9,7 @@ import { PreviewPane } from "./components/PreviewPane";
 import { SetupScreen } from "./components/SetupScreen";
 import { SidebarFilters } from "./components/SidebarFilters";
 import { fetchHealth, fetchSettings, fetchSetupStatus, fetchStatus, restartWorkers } from "./lib/api";
-import type { HealthResponse, SetupStatus } from "./lib/types";
+import type { HealthResponse, ProcessingStatus, SetupStatus } from "./lib/types";
 import { useCandidateStore } from "./stores/useCandidateStore";
 
 function clamp(val: number, min: number, max: number) {
@@ -84,7 +84,7 @@ export default function App() {
   const [backendReachable, setBackendReachable] = useState(false);
   const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
   const [setupDismissed, setSetupDismissed] = useState(false);
-  const [procStatus, setProcStatus] = useState<{ pending: number; totalFiles: number }>({ pending: 0, totalFiles: 0 });
+  const [procStatus, setProcStatus] = useState<ProcessingStatus>({ pending: 0, totalFiles: 0 });
   const [cmdOpen, setCmdOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [previewWidth, setPreviewWidth] = useState(360);
@@ -169,12 +169,20 @@ export default function App() {
   useEffect(() => {
     if (!backendReachable) return;
     let prevPending = -1;
+    let prevCandidateCount: number | null = null;
     const id = setInterval(() => {
       void fetchStatus().then((s) => {
         const firstPoll = prevPending === -1;
         const drained = prevPending > 0 && s.pending === 0;
-        if ((firstPoll && s.pending === 0) || drained) void fetchCandidates();
+        const candidateCountChanged =
+          typeof s.candidateCount === "number" &&
+          prevCandidateCount !== null &&
+          s.candidateCount !== prevCandidateCount;
+        if ((firstPoll && s.pending === 0) || drained || candidateCountChanged) void fetchCandidates();
         prevPending = s.pending;
+        if (typeof s.candidateCount === "number") {
+          prevCandidateCount = s.candidateCount;
+        }
         setProcStatus(s);
       }).catch(() => undefined);
     }, 2000);

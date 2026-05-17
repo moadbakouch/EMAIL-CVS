@@ -72,6 +72,15 @@ export const CV_LANGUAGE_LABELS: Record<CvLanguage, string> = {
 export interface CandidateListResponse {
   candidates: Candidate[];
   skills: string[];
+  total_candidates?: number;
+  filtered_candidates?: number;
+}
+
+export interface ProcessingStatus {
+  pending: number;
+  totalFiles: number;
+  candidateCount?: number;
+  ingestedFiles?: number;
 }
 
 export interface HealthResponse {

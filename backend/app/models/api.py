@@ -370,6 +370,8 @@ class HealthRead(BaseModel):
 class CandidateListRead(BaseModel):
     candidates: list[CandidateRead]
     skills: list[str]
+    total_candidates: int = 0
+    filtered_candidates: int = 0
 
 
 class MatchFilters(BaseModel):

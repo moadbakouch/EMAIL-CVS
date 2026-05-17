@@ -22,6 +22,7 @@ export type ViewMode = "list" | "profile";
 
 interface CandidateState {
   candidates: Candidate[];
+  totalCandidates: number | null;
   skills: string[];
   allTags: Tag[];
   allCollections: Collection[];
@@ -38,6 +39,7 @@ interface CandidateState {
   fetchTags: () => Promise<void>;
   fetchCollections: () => Promise<void>;
   findSimilar: () => Promise<void>;
+  refreshAfterIndexing: () => void;
 
   setSearchQuery: (q: string) => void;
   setExperienceRange: (range: [number, number]) => void;
@@ -99,6 +101,7 @@ const DEFAULT_FILTERS: CandidateFilters = {
 };
 
 let searchDebounce: ReturnType<typeof setTimeout> | null = null;
+let indexingRefreshTimers: ReturnType<typeof setTimeout>[] = [];
 
 function updateCandidate(candidates: Candidate[], updated: Candidate): Candidate[] {
   return candidates.map((c) => (c.id === updated.id ? updated : c));
@@ -106,6 +109,7 @@ function updateCandidate(candidates: Candidate[], updated: Candidate): Candidate
 
 export const useCandidateStore = create<CandidateState>((set, get) => ({
   candidates: [],
+  totalCandidates: null,
   skills: [],
   allTags: [],
   allCollections: [],
@@ -148,6 +152,7 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
         const selectedIds = state.selectedIds.filter((id) => present.has(id));
         return {
           candidates: payload.candidates,
+          totalCandidates: payload.total_candidates ?? payload.candidates.length,
           skills: payload.skills,
           loading: false,
           selectedCandidateId:
@@ -194,6 +199,18 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
     } catch (error) {
       set({ loading: false, error: error instanceof Error ? error.message : "Unable to fetch similar candidates." });
     }
+  },
+
+  refreshAfterIndexing: () => {
+    indexingRefreshTimers.forEach((timer) => clearTimeout(timer));
+    const run = () => {
+      void get().fetchCandidates();
+      void get().fetchTags();
+    };
+    run();
+    indexingRefreshTimers = [2500, 7000, 15000, 30000, 60000].map((delay) =>
+      setTimeout(run, delay),
+    );
   },
 
   setSearchQuery: (q) => {

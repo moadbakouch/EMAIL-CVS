@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { uploadCvs } from "../lib/api";
+import { useCandidateStore } from "../stores/useCandidateStore";
 
 export type UploadState =
   | { kind: "idle" }
@@ -19,6 +20,9 @@ export function useCvUpload() {
     try {
       const result = await uploadCvs(list);
       setState({ kind: "done", saved: result.count, skipped: result.skipped.length });
+      if (result.count > 0) {
+        useCandidateStore.getState().refreshAfterIndexing();
+      }
       window.setTimeout(() => setState({ kind: "idle" }), 4000);
     } catch (error) {
       setState({

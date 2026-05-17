@@ -1,5 +1,5 @@
 import axios from "axios";
-import type { Candidate, CandidateFilters, CandidateListResponse, CandidateNote, Collection, HealthResponse, MatchResponse, SetupStatus, Tag, UserSettings } from "./types";
+import type { Candidate, CandidateFilters, CandidateListResponse, CandidateNote, Collection, HealthResponse, MatchResponse, ProcessingStatus, SetupStatus, Tag, UserSettings } from "./types";
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
@@ -144,9 +144,19 @@ export async function uploadCvs(files: File[]): Promise<UploadResult> {
   return response.data;
 }
 
-export async function fetchStatus(): Promise<{ pending: number; totalFiles: number }> {
-  const response = await api.get<{ pending: number; total_files: number }>("/api/status");
-  return { pending: response.data.pending, totalFiles: response.data.total_files };
+export async function fetchStatus(): Promise<ProcessingStatus> {
+  const response = await api.get<{
+    pending: number;
+    total_files: number;
+    candidate_count?: number;
+    ingested_files?: number;
+  }>("/api/status");
+  return {
+    pending: response.data.pending,
+    totalFiles: response.data.total_files,
+    candidateCount: response.data.candidate_count,
+    ingestedFiles: response.data.ingested_files,
+  };
 }
 
 export function documentUrl(documentPath: string): string {

@@ -6,11 +6,12 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database.database import get_db
 from app.models.api import CandidateListRead, CandidatePatch, CandidateRead
-from app.models.schema import Collection, Tag
+from app.models.schema import Candidate, Collection, Tag
 from app.services.candidate_service import (
     candidates_by_ids,
     delete_candidate,
@@ -113,28 +114,32 @@ def candidates_index(
     needs_review: bool | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> CandidateListRead:
+    candidates = list_candidates(
+        db,
+        min_experience=min_experience,
+        max_experience=max_experience,
+        skills=skills or None,
+        status=status or None,
+        tag_ids=tag_ids or None,
+        collection_id=collection_id,
+        query=q,
+        location_contains=location_contains or None,
+        seniority=seniority or None,
+        parsed_after=parsed_after,
+        parsed_before=parsed_before,
+        has_email=has_email,
+        has_phone=has_phone,
+        role_category=role_category or None,
+        cv_language=cv_language or None,
+        duplicates_only=duplicates_only,
+        needs_review=needs_review,
+    )
+    total_candidates = db.scalar(select(func.count()).select_from(Candidate)) or 0
     return CandidateListRead(
-        candidates=list_candidates(
-            db,
-            min_experience=min_experience,
-            max_experience=max_experience,
-            skills=skills or None,
-            status=status or None,
-            tag_ids=tag_ids or None,
-            collection_id=collection_id,
-            query=q,
-            location_contains=location_contains or None,
-            seniority=seniority or None,
-            parsed_after=parsed_after,
-            parsed_before=parsed_before,
-            has_email=has_email,
-            has_phone=has_phone,
-            role_category=role_category or None,
-            cv_language=cv_language or None,
-            duplicates_only=duplicates_only,
-            needs_review=needs_review,
-        ),
+        candidates=candidates,
         skills=list_skill_names(db),
+        total_candidates=total_candidates,
+        filtered_candidates=len(candidates),
     )
 
 

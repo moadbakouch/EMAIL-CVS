@@ -19,6 +19,7 @@ import {
   Loader2,
   MapPin,
   MoreHorizontal,
+  RotateCcw,
   Search,
   Tag,
   Trash2,
@@ -49,6 +50,8 @@ const VISIBILITY_KEY = "cv_col_visibility";
 
 export function CandidateTable() {
   const candidates = useCandidateStore((s) => s.candidates);
+  const totalCandidates = useCandidateStore((s) => s.totalCandidates);
+  const filters = useCandidateStore((s) => s.filters);
   const loading = useCandidateStore((s) => s.loading);
   const error = useCandidateStore((s) => s.error);
   const selectedCandidateId = useCandidateStore((s) => s.selectedCandidateId);
@@ -66,6 +69,7 @@ export function CandidateTable() {
   const exportCurrent = useCandidateStore((s) => s.exportCurrent);
   const toggleTagFilter = useCandidateStore((s) => s.toggleTagFilter);
   const fetchCandidates = useCandidateStore((s) => s.fetchCandidates);
+  const resetFilters = useCandidateStore((s) => s.resetFilters);
 
   const [sorting, setSorting] = useState<SortingState>(() => {
     try {
@@ -312,6 +316,25 @@ export function CandidateTable() {
 
   const orderedRows = table.getRowModel().rows;
   orderedIdsRef.current = orderedRows.map((r) => r.original.id);
+  const activeFilterCount =
+    (filters.minExperience > 0 ? 1 : 0) +
+    (filters.maxExperience < 30 ? 1 : 0) +
+    filters.selectedSkills.length +
+    filters.selectedStatuses.length +
+    filters.selectedTagIds.length +
+    (filters.collectionId ? 1 : 0) +
+    filters.locationContains.length +
+    filters.selectedSeniorities.length +
+    (filters.parsedAfter || filters.parsedBefore ? 1 : 0) +
+    (filters.hasEmail !== null ? 1 : 0) +
+    (filters.hasPhone !== null ? 1 : 0) +
+    filters.selectedRoles.length +
+    filters.selectedLanguages.length +
+    (filters.duplicatesOnly !== null ? 1 : 0) +
+    (filters.needsReviewOnly !== null ? 1 : 0);
+  const backendCandidateCount = totalCandidates ?? candidates.length;
+  const listIsConstrained = activeFilterCount > 0 || searchQuery.trim().length > 0;
+  const hiddenByViewState = backendCandidateCount > 0 && candidates.length === 0;
 
   return (
     <section
@@ -349,7 +372,9 @@ export function CandidateTable() {
           </span>
         ) : (
           <span className="shrink-0 text-xs text-zinc-400 tabular-nums">
-            {candidates.length}
+            {backendCandidateCount !== candidates.length
+              ? `${candidates.length}/${backendCandidateCount}`
+              : candidates.length}
           </span>
         )}
         {loading && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-brand-500" />}
@@ -477,7 +502,26 @@ export function CandidateTable() {
         {candidates.length === 0 && !loading && (
           <div className="grid h-64 place-items-center px-6 text-center">
             <div>
-              {searchQuery ? (
+              {hiddenByViewState ? (
+                <>
+                  <Search className="mx-auto mb-3 h-8 w-8 text-zinc-300" />
+                  <p className="text-sm font-medium text-zinc-700">
+                    Aucun candidat dans cette vue
+                  </p>
+                  <p className="mt-1 text-sm text-zinc-500">
+                    {backendCandidateCount} candidat{backendCandidateCount === 1 ? "" : "s"} existe{backendCandidateCount === 1 ? "" : "nt"} en base
+                    {listIsConstrained ? ", mais les filtres ou la recherche les masquent." : ", mais la liste actuelle est vide."}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="mx-auto mt-3 inline-flex h-8 items-center gap-2 rounded-xl border border-line px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Réinitialiser
+                  </button>
+                </>
+              ) : searchQuery ? (
                 <>
                   <Search className="mx-auto mb-3 h-8 w-8 text-zinc-300" />
                   <p className="text-sm font-medium text-zinc-700">Aucun résultat pour &ldquo;{searchQuery}&rdquo;</p>
