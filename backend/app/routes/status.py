@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from app.database.database import SessionLocal
 from app.config import get_settings
 from app.models.schema import Candidate, IngestedFile
-from app.services.watcher_service import _get_unprocessed_pdfs, resume_worker
+from app.services.watcher_service import _get_unprocessed_pdfs, last_failure, resume_worker
 
 router = APIRouter(prefix="/api", tags=["status"])
 
@@ -25,6 +25,7 @@ def processing_status(request: Request) -> dict[str, object]:
     with SessionLocal() as db:
         candidate_count = db.scalar(select(func.count()).select_from(Candidate)) or 0
         ingested_files = db.scalar(select(func.count()).select_from(IngestedFile)) or 0
+    failure = last_failure()
     return {
         "pending": pending,
         "total_files": total_files,
@@ -33,6 +34,8 @@ def processing_status(request: Request) -> dict[str, object]:
         "rejected_files": rejected_files,
         "resumes_dir": str(settings.resumes_dir),
         "rejected_dir": str(settings.rejected_pdfs_dir),
+        "last_error": failure["error"] if failure else None,
+        "last_error_file": failure["file"] if failure else None,
     }
 
 

@@ -15,6 +15,7 @@ import {
   pullModelStream,
   saveSettings,
   startOllama,
+  validateGemini,
 } from "../lib/api";
 import type { SetupStatus } from "../lib/types";
 
@@ -221,15 +222,22 @@ export function SetupScreen({ status, onComplete, onDismiss }: Props) {
     setSavingKey(true);
     setKeyError(null);
     try {
+      // Validate with a real test call BEFORE accepting — catches invalid keys
+      // and zero-quota keys now instead of silently failing on the first CV.
+      const check = await validateGemini(geminiKey.trim());
+      if (!check.valid) {
+        setKeyError(check.message);
+        return;
+      }
       await saveSettings(geminiKey.trim());
       const updated = await fetchSetupStatus();
       if (!updated.needs_setup) {
         onComplete();
       } else {
-        setKeyError("Clé non reconnue, vérifiez le format (commence par AIza…).");
+        setKeyError("Clé enregistrée mais configuration incomplète. Réessayez.");
       }
     } catch {
-      setKeyError("Erreur lors de l'enregistrement de la clé.");
+      setKeyError("Erreur réseau lors de la validation de la clé.");
     } finally {
       setSavingKey(false);
     }

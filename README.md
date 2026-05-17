@@ -1,4 +1,4 @@
-# Email CVs
+# AICV
 
 Local-first candidate ingestion and search for PDF resumes. The backend runs FastAPI, SQLite, LanceDB, Watchdog, PyMuPDF, sentence-transformers, and Ollama. The frontend is a React/Vite/Tailwind workspace configured for Tauri.
 

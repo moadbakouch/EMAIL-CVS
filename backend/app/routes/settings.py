@@ -24,6 +24,16 @@ class SettingsWrite(BaseModel):
     ollama_model: str | None = None
 
 
+class GeminiValidateRequest(BaseModel):
+    # When omitted, validates the currently-saved key.
+    api_key: str | None = None
+
+
+class GeminiValidateResponse(BaseModel):
+    valid: bool
+    message: str
+
+
 def _mask(key: str | None) -> str | None:
     if not key:
         return None
@@ -57,6 +67,15 @@ def _build_read(key: str | None) -> SettingsRead:
 @router.get("/settings", response_model=SettingsRead)
 def get_settings_endpoint() -> SettingsRead:
     return _build_read(user_settings.get_gemini_key())
+
+
+@router.post("/settings/validate-gemini", response_model=GeminiValidateResponse)
+def validate_gemini_endpoint(body: GeminiValidateRequest) -> GeminiValidateResponse:
+    from app.services.llm_service import validate_gemini_key
+
+    key = (body.api_key or "").strip() or (user_settings.get_gemini_key() or "")
+    ok, message = validate_gemini_key(key)
+    return GeminiValidateResponse(valid=ok, message=message)
 
 
 @router.post("/settings", response_model=SettingsRead)

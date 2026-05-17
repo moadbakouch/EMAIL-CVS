@@ -209,6 +209,47 @@ def _extract_with_gemini(resume_text: str, api_key: str) -> CandidateExtract:
     raise last_exc  # type: ignore[misc]
 
 
+def validate_gemini_key(api_key: str) -> tuple[bool, str]:
+    """Probe a Gemini key with a 1-token call. (usable, human message).
+
+    Distinguishes: works, recognised-but-no-quota, invalid/unauthorised,
+    SDK-missing, network — so the UI can tell the user what to actually fix.
+    """
+    if not api_key or not api_key.strip():
+        return False, "Aucune clé fournie."
+    try:
+        import google.generativeai as genai
+
+        genai.configure(api_key=api_key.strip())
+        model = genai.GenerativeModel(_GEMINI_MODEL)
+        model.generate_content(
+            "ping",
+            generation_config=genai.GenerationConfig(
+                max_output_tokens=1, temperature=0.0
+            ),
+        )
+        return True, "Clé valide et fonctionnelle."
+    except Exception as exc:  # noqa: BLE001 - classify for the user
+        s = str(exc)
+        if "RESOURCE_EXHAUSTED" in s or "429" in s or "exceeded your current quota" in s:
+            return False, (
+                "Clé reconnue mais quota épuisé. Activez la facturation ou "
+                "l'API « Generative Language » sur le projet Google de cette clé."
+            )
+        if (
+            "API_KEY_INVALID" in s
+            or "API key not valid" in s
+            or "PermissionDenied" in s
+            or "permission_denied" in s.lower()
+            or "403" in s
+        ):
+            return False, "Clé API invalide ou non autorisée pour Gemini."
+        if "ModuleNotFoundError" in s or "No module named" in s:
+            return False, "SDK Gemini indisponible dans cette version de l'application."
+        first = s.strip().splitlines()[0] if s.strip() else exc.__class__.__name__
+        return False, f"Échec de la validation : {first[:200]}"
+
+
 def _effective_ollama_model() -> str:
     from app.services.user_settings import get_ollama_model
     return get_ollama_model() or settings.ollama_model

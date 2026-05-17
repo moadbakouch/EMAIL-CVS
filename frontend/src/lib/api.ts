@@ -153,6 +153,8 @@ export async function fetchStatus(): Promise<ProcessingStatus> {
     rejected_files?: number;
     resumes_dir?: string;
     rejected_dir?: string;
+    last_error?: string | null;
+    last_error_file?: string | null;
   }>("/api/status");
   return {
     pending: response.data.pending,
@@ -162,6 +164,8 @@ export async function fetchStatus(): Promise<ProcessingStatus> {
     rejectedFiles: response.data.rejected_files,
     resumesDir: response.data.resumes_dir,
     rejectedDir: response.data.rejected_dir,
+    lastError: response.data.last_error,
+    lastErrorFile: response.data.last_error_file,
   };
 }
 
@@ -243,6 +247,17 @@ export async function saveSettings(geminiApiKey: string | null, fontSize?: strin
     gemini_api_key: geminiApiKey,
     font_size: fontSize,
   });
+  return response.data;
+}
+
+export async function validateGemini(
+  apiKey?: string,
+): Promise<{ valid: boolean; message: string }> {
+  const response = await api.post<{ valid: boolean; message: string }>(
+    "/api/settings/validate-gemini",
+    { api_key: apiKey ?? null },
+    { timeout: 30000 },
+  );
   return response.data;
 }
 

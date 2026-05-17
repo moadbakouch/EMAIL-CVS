@@ -84,6 +84,8 @@ export interface ProcessingStatus {
   rejectedFiles?: number;
   resumesDir?: string;
   rejectedDir?: string;
+  lastError?: string | null;
+  lastErrorFile?: string | null;
 }
 
 export interface HealthResponse {

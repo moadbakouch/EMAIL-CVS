@@ -8,5 +8,5 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("error while running Email CVs");
+        .expect("error while running AICV");
 }

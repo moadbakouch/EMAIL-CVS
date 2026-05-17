@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -13,6 +15,41 @@ from app.database.database import SessionLocal
 from app.services.candidate_service import process_resume_file
 
 logger = logging.getLogger(__name__)
+
+# Bounded record of recent extraction failures so the UI can surface *why*
+# nothing appeared instead of failing silently to stderr.
+_recent_failures: deque[dict[str, str]] = deque(maxlen=20)
+
+
+def _summarize_error(exc: Exception) -> str:
+    s = str(exc)
+    if "RESOURCE_EXHAUSTED" in s or "429" in s or "exceeded your current quota" in s:
+        return (
+            "Gemini : quota d'API dépassé (clé sans quota ou facturation "
+            "désactivée). Ouvrez Paramètres pour changer de clé ou passer à Ollama."
+        )
+    if "google.api_core.exceptions.PermissionDenied" in s or "API key not valid" in s or "API_KEY_INVALID" in s:
+        return "Gemini : clé API invalide. Ouvrez Paramètres pour la corriger ou passer à Ollama."
+    if "ModuleNotFoundError" in s or "No module named" in s:
+        return f"Fournisseur IA indisponible : {s.strip().splitlines()[0][:200]}"
+    if "ConnectionError" in s or "Connection refused" in s or "Max retries" in s:
+        return "Ollama injoignable. Ouvrez Paramètres pour (re)démarrer Ollama ou utiliser Gemini."
+    first = s.strip().splitlines()[0] if s.strip() else exc.__class__.__name__
+    return first[:240]
+
+
+def record_failure(path: Path, exc: Exception) -> None:
+    _recent_failures.append(
+        {
+            "file": path.name,
+            "error": _summarize_error(exc),
+            "when": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+
+
+def last_failure() -> dict[str, str] | None:
+    return _recent_failures[-1] if _recent_failures else None
 
 
 class ResumeCreatedHandler(FileSystemEventHandler):
@@ -87,8 +124,9 @@ async def resume_worker(queue: asyncio.Queue[Path]) -> None:
                 logger.warning("Skipping unstable or missing PDF: %s", path)
                 continue
             await asyncio.to_thread(_process_with_session, path)
-        except Exception:
+        except Exception as exc:
             logger.exception("Resume processing failed for %s", path)
+            record_failure(path, exc)
         finally:
             queue.task_done()
 

@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, CheckCircle2, ChevronDown, Circle, Download, Loader2, Mail, Play, Settings, Type, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { disconnectGmail, downloadOllamaStream, fetchSettings, fetchSetupStatus, pullModelStream, saveOllamaModel, saveSettings, startGmailAuth, startOllama } from "../lib/api";
+import { disconnectGmail, downloadOllamaStream, fetchSettings, fetchSetupStatus, pullModelStream, saveOllamaModel, saveSettings, startGmailAuth, startOllama, validateGemini } from "../lib/api";
 import type { SetupStatus, UserSettings } from "../lib/types";
 
 const PULL_MODELS = [
@@ -24,6 +24,8 @@ export function SettingsPanel() {
   const [fontSize, setFontSize] = useState<"small" | "medium" | "large">("medium");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [testingKey, setTestingKey] = useState(false);
+  const [keyTest, setKeyTest] = useState<{ valid: boolean; message: string } | null>(null);
   const [gmailConnecting, setGmailConnecting] = useState(false);
   const gmailPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -131,9 +133,31 @@ export function SettingsPanel() {
     }
   }
 
+  async function handleTestKey() {
+    setTestingKey(true);
+    setKeyTest(null);
+    try {
+      const r = await validateGemini(keyInput.trim() || undefined);
+      setKeyTest(r);
+    } catch {
+      setKeyTest({ valid: false, message: "Erreur réseau lors de la validation." });
+    } finally {
+      setTestingKey(false);
+    }
+  }
+
   async function handleSave() {
     setSaving(true);
     try {
+      // Mandatory validity check: never persist a Gemini key that doesn't work.
+      if (keyInput.trim()) {
+        const r = await validateGemini(keyInput.trim());
+        setKeyTest(r);
+        if (!r.valid) {
+          setSaving(false);
+          return;
+        }
+      }
       const updated = await saveSettings(keyInput.trim() || null, fontSize);
       setSettings(updated);
       setKeyInput("");
@@ -364,6 +388,23 @@ export function SettingsPanel() {
               placeholder={settings?.gemini_api_key ? "Nouvelle clé pour remplacer…" : "AIza…"}
               className="h-10 w-full rounded-xl border border-line/60 bg-white/70 px-3 text-sm font-mono outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-500/30 transition-all"
             />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleTestKey()}
+                disabled={testingKey || (!keyInput.trim() && !settings?.gemini_api_key)}
+                className="flex h-8 items-center gap-1.5 rounded-xl border border-line px-3 text-xs font-medium text-zinc-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {testingKey ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                {testingKey ? "Test en cours…" : "Tester la clé"}
+              </button>
+              {keyTest && (
+                <span className={`text-xs ${keyTest.valid ? "text-green-600" : "text-red-600"}`}>
+                  {keyTest.valid ? "✓ " : "✕ "}
+                  {keyTest.message}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-zinc-400">
               Obtenez votre clé sur{" "}
               <span className="font-medium text-zinc-600">aistudio.google.com/apikey</span>.

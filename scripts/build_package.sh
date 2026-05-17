@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a fully self-contained Email CVs.app / DMG.
+# Build a fully self-contained AICV.app / DMG.
 # Run from the repo root:  bash scripts/build_package.sh
 set -euo pipefail
 

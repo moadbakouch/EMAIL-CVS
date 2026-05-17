@@ -23,7 +23,7 @@ def _data_dir() -> Path:
     if env := os.getenv("EMAIL_CVS_DATA_DIR"):
         return Path(env)
     if getattr(sys, "frozen", False):
-        return Path.home() / "Library" / "Application Support" / "email-cvs"
+        return Path.home() / "Library" / "Application Support" / "AICV"
     return Path(__file__).parent / "local_data"
 
 

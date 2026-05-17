@@ -86,6 +86,7 @@ export default function App() {
   const [setupDismissed, setSetupDismissed] = useState(false);
   const [procStatus, setProcStatus] = useState<ProcessingStatus>({ pending: 0, totalFiles: 0 });
   const [rejectedDismissedAt, setRejectedDismissedAt] = useState(0);
+  const [dismissedError, setDismissedError] = useState<string | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [previewWidth, setPreviewWidth] = useState(360);
@@ -190,6 +191,38 @@ export default function App() {
     return () => clearInterval(id);
   }, [backendReachable, fetchCandidates]);
 
+  // Re-poll health so transient states (Ollama starting, model pulling) clear
+  // from the UI once resolved instead of freezing the boot-time snapshot.
+  useEffect(() => {
+    if (!backendReachable) return;
+    const id = setInterval(() => {
+      void fetchHealth().then(setHealth).catch(() => undefined);
+    }, 5000);
+    return () => clearInterval(id);
+  }, [backendReachable]);
+
+  // Native OS notification when a new processing error appears (in addition to
+  // the in-app banner) so failures are noticed even when the app isn't focused.
+  const notifiedErrorRef = useRef<string | null>(null);
+  useEffect(() => {
+    const err = procStatus.lastError;
+    if (!err || err === notifiedErrorRef.current) return;
+    notifiedErrorRef.current = err;
+    if (!window.__TAURI__) return;
+    void import("@tauri-apps/api/notification")
+      .then(async (n) => {
+        let granted = await n.isPermissionGranted();
+        if (!granted) granted = (await n.requestPermission()) === "granted";
+        if (granted) {
+          n.sendNotification({
+            title: "AICV — échec du traitement IA",
+            body: err,
+          });
+        }
+      })
+      .catch(() => undefined);
+  }, [procStatus.lastError]);
+
   // Cmd+K to open command palette
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -230,6 +263,32 @@ export default function App() {
         <div className="flex shrink-0 items-center gap-2 mx-2 mt-2 rounded-xl border border-amber-200/60 bg-amber-50/90 px-4 py-2 text-sm text-amber-800 shadow-pane">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           Ollama hors ligne — les nouveaux CVs ne seront pas traités avant le redémarrage d&apos;Ollama.
+        </div>
+      )}
+      {procStatus.lastError && dismissedError !== procStatus.lastError && (
+        <div className="flex shrink-0 items-start justify-between gap-3 mx-2 mt-2 rounded-xl border border-red-200/70 bg-red-50/90 px-4 py-2.5 text-sm text-red-800 shadow-pane">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <span className="font-medium">Échec du traitement IA</span>
+              {procStatus.lastErrorFile && (
+                <span className="text-red-600"> — {procStatus.lastErrorFile}</span>
+              )}
+              <p className="mt-0.5 text-xs text-red-700">{procStatus.lastError}</p>
+              <p className="mt-0.5 text-xs text-red-500">
+                Ouvrez « Paramètres » dans la barre latérale pour changer de clé Gemini ou
+                basculer sur Ollama.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Ignorer"
+            className="text-red-400 hover:text-red-700"
+            onClick={() => setDismissedError(procStatus.lastError ?? null)}
+          >
+            ✕
+          </button>
         </div>
       )}
       {procStatus.rejectedFiles !== undefined &&
