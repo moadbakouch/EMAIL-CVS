@@ -23,6 +23,27 @@ from app.utils.text import normalize_for_keyword_scan
 logger = logging.getLogger(__name__)
 
 
+def _split_skill(raw: str) -> list[str]:
+    """Models often return "Langages : C, Java, Python" or "React / Node / SQL"
+    as one item — the >6-word/>50-char filter then silently drops it. Split
+    into atomic skills first so they survive."""
+    if not raw or not raw.strip():
+        return []
+    s = raw.strip()
+    # Strip a leading "Category:" / "Label :" prefix (≤40 chars).
+    s = re.sub(r"^[^:]{1,40}:\s*", "", s)
+    # Drop parenthetical clarifiers ("(Ubuntu, etc.)") so we don't split inside them.
+    s = re.sub(r"\s*\([^)]*\)", "", s).strip()
+    parts = re.split(r"[,;/|•·]|\s[-–—]\s", s)
+    out: list[str] = []
+    for p in parts:
+        p = p.strip(" .\t–-—")
+        if not p or p.lower() in {"etc", "etc."} or len(p) > 50:
+            continue
+        out.append(p)
+    return out or ([s] if s and s.lower() not in {"etc", "etc."} else [])
+
+
 def _clean_skill_name(name: str) -> str:
     cleaned = " ".join(name.strip().split())
     return canonicalize_skill(cleaned) if cleaned else cleaned
@@ -78,12 +99,13 @@ def create_candidate_from_extract(
     candidate.document_path = str(document_path)
 
     for skill_name in extract.skills:
-        cleaned = _clean_skill_name(skill_name)
-        if not _is_skill_like(cleaned):
-            continue
-        skill = _skill_for_name(db, cleaned)
-        if skill and skill not in candidate.skills:
-            candidate.skills.append(skill)
+        for piece in _split_skill(skill_name):
+            cleaned = _clean_skill_name(piece)
+            if not _is_skill_like(cleaned):
+                continue
+            skill = _skill_for_name(db, cleaned)
+            if skill and skill not in candidate.skills:
+                candidate.skills.append(skill)
 
     for item in extract.work_history:
         candidate.work_history.append(
@@ -106,6 +128,16 @@ def create_candidate_from_extract(
 
 def process_resume_file(db: Session, file_path: Path) -> Candidate | None:
     if not file_path.exists() or file_path.suffix.lower() != ".pdf":
+        return None
+    # Idempotency: the same path can be queued more than once (startup scan +
+    # watcher + /api/index + /api/restart-workers) and extraction is slow, so
+    # without this guard the file becomes two candidate rows. If a candidate
+    # already exists for this exact document, this run is a no-op.
+    already = db.scalar(
+        select(Candidate.id).where(Candidate.document_path == str(file_path))
+    )
+    if already:
+        logger.info("Skipping %s — candidate already exists for this file", file_path.name)
         return None
     try:
         assert_cv_like_pdf(file_path)

@@ -15,137 +15,64 @@ settings = get_settings()
 
 
 def build_extraction_prompt(resume_text: str) -> str:
-    return f"""
-Tu es un assistant spécialisé dans l'extraction d'informations structurées depuis des CVs.
-Le CV peut être rédigé en français ou en anglais. Extrais toutes les informations avec précision.
-Retourne exactement un objet JSON valide, sans aucun texte en dehors du JSON.
-Utilise null pour les champs manquants. Ne déduis pas de faits non présents dans le texte.
+    return f"""You extract structured data from a résumé/CV. The CV may be in ANY language (French, English, Arabic, Spanish, etc.) — extract regardless of language. Copy values verbatim from the CV. Do not invent facts. Use null only when a field is genuinely absent.
 
-Schéma attendu :
-{{
-  "first_name": string | null,
-  "last_name": string | null,
-  "email": string | null,
-  "phone": string | null,
-  "location": string | null,
-  "years_of_experience": number | null,
-  "seniority_level": "Junior" | "Mid" | "Senior" | "Lead" | null,
-  "skills": string[],
-  "work_history": [
-    {{
-      "company": string | null,
-      "title": string | null,
-      "start_date": "YYYY-MM-DD" | null,
-      "end_date": "YYYY-MM-DD" | null
-    }}
-  ],
-  "role_category": "Frontend" | "Backend" | "Full-Stack" | "Data Engineer" | "Data Scientist" | "DevOps" | "Mobile" | "PM" | "Designer" | "QA" | "Security" | "Other" | null,
-  "cv_language": "fr" | "en" | null
-}}
-
-Règles détaillées par champ :
-
-Email :
-- Extrait uniquement une adresse email valide (format xxx@xxx.xxx).
-- Si plusieurs emails sont présents, préfère l'adresse professionnelle plutôt que Gmail/Yahoo/Hotmail.
-- Retourne null si aucun email valide n'est présent dans le texte.
-
-Phone :
-- Conserve tous les caractères de formatage (+, -, espaces, parenthèses).
-- Si plusieurs numéros sont listés, préfère celui étiqueté "Mobile" ou prends le premier.
-- Ne retourne pas de numéros de fax ou de standard (hotline).
-- Retourne null si aucun numéro de téléphone n'est présent.
-
-Location :
-- Inclut ville ET pays si les deux sont disponibles (ex: "Paris, France", "Montréal, Canada").
-- Utilise la localisation personnelle du candidat, pas l'adresse d'une entreprise.
-- Si plusieurs localisations apparaissent, prends la plus récente ou la plus explicite.
-- Retourne null si aucune localisation personnelle n'est identifiable.
-
-Years of experience :
-- Pour les plages ("2-5 ans d'expérience"), utilise la valeur minimale (2).
-- Pour "5+" ou "plus de 5 ans", utilise le nombre exact (5).
-- Si non explicitement mentionné, estime à partir de la somme des durées de work_history (hors formation académique).
-- Exclut les stages de moins de 3 mois.
-- Retourne null si impossible à déterminer.
-
-Seniority level :
-- "Junior" : 0-2 ans OU titre contient Junior, Stagiaire, Apprenti, Entry-level, Débutant.
-- "Mid" : 2-6 ans OU titre contient Confirmé, Intermediate, Intermédiaire.
-- "Senior" : 6+ ans OU titre contient Senior, Expert, Principal.
-- "Lead" : rôle de management ou mentorat explicite (Team Lead, Tech Lead, Engineering Manager, Responsable technique).
-- Base-toi d'abord sur years_of_experience; utilise les titres comme signal secondaire.
-
-Skills (compétences) :
-- Chaque compétence doit être un terme court et précis, comme il apparaîtrait sur un CV professionnel.
-- Maximum 4 mots par compétence.
-- SÉPARE HTML et CSS comme deux compétences distinctes. "C++" et "C#" sont chacun une seule compétence.
-- Supprime les numéros de version : "React 18" → "React", "Python 3.11" → "Python".
-- Normalise les variantes courantes : "JS" → "JavaScript", "K8s" → "Kubernetes", "Postgres" → "PostgreSQL", "py" → "Python".
-- INTERDIT : phrases copiées du texte, soft skills génériques sans valeur ("Bonne communication", "Travail en équipe", "Ponctualité"), doublons.
-- Inclut les outils propriétaires inconnus s'ils apparaissent dans un contexte professionnel.
-- Exemples valides : "Python", "React", "Node.js", "SQL", "Docker", "Kubernetes", "Gestion de projet", "Machine Learning", "Management d'équipe", "Google Cloud", "Lean Six Sigma".
-
-Work history :
-- Extrait TOUS les postes, y compris les postes simultanés (ex: emploi principal + freelance).
-- Ordonne par start_date décroissant (le plus récent en premier).
-- Format des dates : "YYYY-MM-DD". Si seul l'année est disponible : "2020" → "2020-01-01".
-- Pour les CVs français/ambigus, le format DD/MM/YYYY est prioritaire (01/06/2020 = 1er juin).
-- Si le poste est en cours, utilise null pour end_date (pas la date actuelle, pas "Présent").
-- Ne fusionne jamais deux postes distincts en un seul.
-
-Role category :
-- Choisis parmi : Frontend, Backend, Full-Stack, Data Engineer, Data Scientist, DevOps, Mobile, PM, Designer, QA, Security, Other.
-- Utilise "Other" si le profil est technique ou managérial mais n'entre dans aucune catégorie ci-dessus.
-- Utilise null si le profil n'est ni technique ni managérial (ex: comptable, juriste sans lien avec l'IT).
-
-CV language :
-- "fr" si majoritairement en français, "en" si majoritairement en anglais, null si indéterminé.
-
---- EXEMPLE ---
-CV Texte :
----
-Marie Leroy
-marie.leroy@techcorp.fr | +33 6 45 67 89 12 | Lyon, France
-
-EXPÉRIENCE
-Senior Data Engineer | DataCorp | Jan 2020 - Présent
-Pipeline ETL sur Google Cloud (BigQuery, Dataflow). Encadrement de 2 data engineers.
-
-Data Analyst | StartupABC | Mar 2018 - Déc 2019
-Analyse de données avec Python et SQL. Tableaux de bord Tableau.
-
-COMPÉTENCES
-Python, SQL, Google Cloud, BigQuery, Dataflow, Apache Spark, dbt, Tableau, Management d'équipe
-
-FORMATION
-Master Data Science | INSA Lyon | 2018
----
-
-Réponse JSON :
-{{
-  "first_name": "Marie",
-  "last_name": "Leroy",
-  "email": "marie.leroy@techcorp.fr",
-  "phone": "+33 6 45 67 89 12",
-  "location": "Lyon, France",
-  "years_of_experience": 7,
-  "seniority_level": "Senior",
-  "skills": ["Python", "SQL", "Google Cloud", "BigQuery", "Dataflow", "Apache Spark", "dbt", "Tableau", "Management d'équipe"],
-  "work_history": [
-    {{"company": "DataCorp", "title": "Senior Data Engineer", "start_date": "2020-01-01", "end_date": null}},
-    {{"company": "StartupABC", "title": "Data Analyst", "start_date": "2018-03-01", "end_date": "2019-12-31"}}
-  ],
-  "role_category": "Data Engineer",
-  "cv_language": "fr"
-}}
---- FIN EXEMPLE ---
-
-Texte du CV :
+CV TEXT:
 ---
 {resume_text}
 ---
-""".strip()
+
+Return ONE JSON object with EXACTLY these keys (always include every key):
+- first_name / last_name: split the candidate's full name into given name vs family name.
+- email: a valid address from the CV (prefer a professional over a personal one), else null.
+- phone: keep +, spaces, parentheses; prefer the mobile; else null.
+- location: the candidate's own city and country if available (e.g. "Rabat, Morocco", "Paris, France") — not an employer's address; else null.
+- years_of_experience: a number; for a range use the lower bound; null if undeterminable.
+- seniority_level: one of "Junior", "Mid", "Senior", "Lead", or null.
+- skills: an array of SHORT atomic skills (≤4 words each), ONE technology/skill per array item. Split any list or "Category: A, B, C" into separate items (e.g. "C", "Java", "Python"). Strip version numbers ("React 18" → "React"). Exclude generic soft skills.
+- work_history: array of objects {{"company","title","start_date","end_date"}}. Dates "YYYY-MM-DD" (year-only → "YYYY-01-01"); end_date null if the role is current; one object per role, most recent first.
+- role_category: one of "Frontend","Backend","Full-Stack","Data Engineer","Data Scientist","DevOps","Mobile","PM","Designer","QA","Security","Other", or null.
+- cv_language: "fr", "en", or null.
+
+Output ONLY the JSON object — no prose, no markdown fences.""".strip()
+
+
+def _extraction_schema() -> dict:
+    """Flat JSON schema for Ollama structured outputs. Dates are strings here;
+    api.CandidateExtract's validators coerce them to real dates afterward."""
+    ns = {"type": ["string", "null"]}
+    return {
+        "type": "object",
+        "properties": {
+            "first_name": ns,
+            "last_name": ns,
+            "email": ns,
+            "phone": ns,
+            "location": ns,
+            "years_of_experience": {"type": ["number", "null"]},
+            "seniority_level": ns,
+            "skills": {"type": "array", "items": {"type": "string"}},
+            "work_history": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "company": ns,
+                        "title": ns,
+                        "start_date": ns,
+                        "end_date": ns,
+                    },
+                },
+            },
+            "role_category": ns,
+            "cv_language": ns,
+        },
+        "required": [
+            "first_name", "last_name", "email", "phone", "location",
+            "years_of_experience", "seniority_level", "skills",
+            "work_history", "role_category", "cv_language",
+        ],
+    }
 
 
 _GEMINI_MODEL = "gemini-2.0-flash"
@@ -250,12 +177,53 @@ def validate_gemini_key(api_key: str) -> tuple[bool, str]:
         return False, f"Échec de la validation : {first[:200]}"
 
 
+_MODEL_RANK = [
+    "qwen2.5-coder:7b", "qwen2.5:7b", "qwen3:8b",
+    "mistral:latest", "llama3:latest",
+]
+
+
+def _list_installed_models() -> list[str]:
+    try:
+        cfg = get_settings()
+        r = requests.get(f"{cfg.ollama_url.rstrip('/')}/api/tags", timeout=3)
+        r.raise_for_status()
+        return [
+            m.get("name", "")
+            for m in r.json().get("models", [])
+            if isinstance(m, dict) and m.get("name")
+        ]
+    except requests.RequestException:
+        return []
+
+
+def _best_extraction_model(installed: list[str]) -> str | None:
+    """Pick the strongest installed model for structured extraction.
+    llama3.2:3b is intentionally last — it's too weak for reliable CV parsing."""
+    for pref in _MODEL_RANK:
+        if pref in installed:
+            return pref
+    for m in installed:
+        if m.startswith("qwen2.5-coder") or m.startswith("qwen2.5:"):
+            return m
+    for m in installed:
+        if not m.startswith("llama3.2"):
+            return m
+    return installed[0] if installed else None
+
+
 def _effective_ollama_model() -> str:
     from app.services.user_settings import get_ollama_model
+
+    best = _best_extraction_model(_list_installed_models())
+    if best:
+        return best
     return get_ollama_model() or settings.ollama_model
 
 
-def _extract_with_ollama(resume_text: str) -> CandidateExtract:
+def _extract_with_ollama(
+    resume_text: str, force_model: str | None = None
+) -> CandidateExtract:
     # Read settings fresh: OLLAMA_URL is set at runtime (run.py bundled-Ollama
     # boot, or /api/setup/start-ollama), AFTER this module was imported. The
     # module-level `settings` would otherwise be frozen to the wrong port.
@@ -263,9 +231,11 @@ def _extract_with_ollama(resume_text: str) -> CandidateExtract:
     response = requests.post(
         f"{settings.ollama_url.rstrip('/')}/api/generate",
         json={
-            "model": _effective_ollama_model(),
+            "model": force_model or _effective_ollama_model(),
             "prompt": build_extraction_prompt(resume_text),
-            "format": "json",
+            # Constrain generation to the exact schema (structured outputs) —
+            # far more reliable than "json" for small/mid models.
+            "format": _extraction_schema(),
             "stream": False,
             "options": {"temperature": 0.0},
         },
@@ -286,6 +256,10 @@ def _extract_with_ollama(resume_text: str) -> CandidateExtract:
         raise
 
 
+def _is_effectively_empty(e: CandidateExtract) -> bool:
+    return not (e.first_name or e.last_name or e.email)
+
+
 def extract_candidate(resume_text: str) -> CandidateExtract:
     from app.services.user_settings import get_gemini_key
     api_key = get_gemini_key()
@@ -293,7 +267,27 @@ def extract_candidate(resume_text: str) -> CandidateExtract:
         logger.debug("Extracting via Gemini")
         return _extract_with_gemini(resume_text, api_key)
     logger.debug("Extracting via Ollama")
-    return _extract_with_ollama(resume_text)
+    result = _extract_with_ollama(resume_text)
+    # Safety net for any CV: if the primary model produced nothing usable,
+    # retry once with the next-best different installed model before giving up.
+    if _is_effectively_empty(result):
+        installed = _list_installed_models()
+        used = _effective_ollama_model()
+        alt = next(
+            (m for m in _MODEL_RANK if m in installed and m != used), None
+        ) or next(
+            (m for m in installed if m != used and not m.startswith("llama3.2")),
+            None,
+        )
+        if alt:
+            logger.info("Empty extraction; retrying with fallback model %s", alt)
+            try:
+                retry = _extract_with_ollama(resume_text, force_model=alt)
+                if not _is_effectively_empty(retry):
+                    return retry
+            except Exception:
+                logger.exception("Fallback extraction with %s failed", alt)
+    return result
 
 
 def check_ollama() -> tuple[bool, str | None]:

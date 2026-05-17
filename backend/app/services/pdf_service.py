@@ -37,8 +37,30 @@ def extract_full_text(file_path: Path, max_words: int = 3000) -> str:
     text_parts: list[str] = []
     with _open_pdf(file_path) as document:
         for page in document:
-            text_parts.append(page.get_text())
-    return trim_to_words("\n".join(text_parts), max_words=max_words)
+            # sort=True → reading order; default mode scrambles multi-column
+            # / designed CV templates, which then extract as "Unknown".
+            text_parts.append(page.get_text(sort=True))
+    text = "\n".join(text_parts)
+
+    # Likely scanned/image-only CV — attempt OCR (best effort; needs Tesseract).
+    # If OCR is unavailable the (near-empty) text falls through to the CV
+    # keyword gate, which rejects it with a clear, surfaced reason.
+    if len(text.strip()) < 80:
+        try:
+            ocr_parts: list[str] = []
+            with _open_pdf(file_path) as document:
+                for page in document:
+                    tp = page.get_textpage_ocr(full=True)
+                    ocr_parts.append(page.get_text(textpage=tp))
+            ocr_text = "\n".join(ocr_parts)
+            if len(ocr_text.strip()) > len(text.strip()):
+                text = ocr_text
+        except Exception:
+            logger.info(
+                "OCR unavailable/failed for %s — treating as image-only PDF",
+                file_path.name,
+            )
+    return trim_to_words(text, max_words=max_words)
 
 
 def move_to_rejected(file_path: Path) -> Path:
