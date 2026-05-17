@@ -29,6 +29,7 @@ def processing_status(request: Request) -> dict[str, int]:
         "total_files": total_files,
         "candidate_count": candidate_count,
         "ingested_files": ingested_files,
+        "resumes_dir": str(settings.resumes_dir),
     }
 
 

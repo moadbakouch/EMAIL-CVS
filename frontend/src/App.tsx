@@ -249,7 +249,7 @@ export default function App() {
             style={{ width: sidebarWidth, minWidth: sidebarWidth }}
             className="min-h-0 rounded-2xl overflow-hidden shadow-panel glass shrink-0"
           >
-            <SidebarFilters onRestartBackend={() => void restartBackend()} />
+            <SidebarFilters onRestartBackend={() => void restartBackend()} resumesDir={procStatus.resumesDir} />
           </div>
           <DragHandle onDrag={(dx) => setSidebarWidth((w) => clamp(w + dx, 160, 420))} />
           <div className="min-h-0 flex-1 rounded-2xl overflow-hidden shadow-panel glass-light min-w-0">

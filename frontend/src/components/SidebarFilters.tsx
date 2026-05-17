@@ -8,6 +8,7 @@ import {
   Calendar as CalendarIcon,
   Check,
   Copy,
+  ExternalLink,
   Filter,
   FolderOpen,
   Globe,
@@ -44,9 +45,10 @@ type IndexState = "idle" | "loading" | { queued: number };
 
 interface SidebarFiltersProps {
   onRestartBackend?: () => void;
+  resumesDir?: string;
 }
 
-export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
+export function SidebarFilters({ onRestartBackend, resumesDir }: SidebarFiltersProps) {
   const filters = useCandidateStore((s) => s.filters);
   const skills = useCandidateStore((s) => s.skills);
   const candidates = useCandidateStore((s) => s.candidates);
@@ -600,21 +602,40 @@ export function SidebarFilters({ onRestartBackend }: SidebarFiltersProps) {
         {uploadState.kind === "error" && (
           <p className="text-center text-xs text-signal-red">{uploadState.message}</p>
         )}
-        <button
-          type="button"
-          onClick={() => void handleIndex()}
-          disabled={indexState === "loading"}
-          className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-line text-sm font-medium text-zinc-700 hover:bg-black/5 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {indexState === "loading" ? (
-            <><Loader2 className="h-4 w-4 animate-spin" /> Scan en cours…</>
-          ) : (
-            <><RefreshCw className="h-4 w-4" /> Scanner le dossier</>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => void handleIndex()}
+            disabled={indexState === "loading"}
+            className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl border border-line text-sm font-medium text-zinc-700 hover:bg-black/5 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {indexState === "loading" ? (
+              <><Loader2 className="h-4 w-4 animate-spin" /> Scan en cours…</>
+            ) : (
+              <><RefreshCw className="h-4 w-4" /> Scanner le dossier</>
+            )}
+          </button>
+          {resumesDir && !!window.__TAURI__ && (
+            <button
+              type="button"
+              title={resumesDir}
+              onClick={() => {
+                void import("@tauri-apps/api/shell").then(({ open }) => open(resumesDir));
+              }}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line text-zinc-500 hover:bg-black/5 transition-colors"
+            >
+              <ExternalLink className="h-4 w-4" />
+            </button>
           )}
-        </button>
+        </div>
         {typeof indexState === "object" && (
           <p className="text-center text-xs text-zinc-500">
             {indexState.queued === 0 ? "Tous les CVs déjà indexés" : `${indexState.queued} CV${indexState.queued === 1 ? "" : "s"} en file d'attente`}
+          </p>
+        )}
+        {resumesDir && (
+          <p className="truncate text-center text-xs text-zinc-400" title={resumesDir}>
+            {resumesDir.replace(/^.*[/\\]([^/\\]+[/\\][^/\\]+)$/, "…/$1")}
           </p>
         )}
         {indexError && (

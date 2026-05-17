@@ -81,6 +81,7 @@ export interface ProcessingStatus {
   totalFiles: number;
   candidateCount?: number;
   ingestedFiles?: number;
+  resumesDir?: string;
 }
 
 export interface HealthResponse {
