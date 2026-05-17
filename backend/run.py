@@ -30,6 +30,38 @@ def _data_dir() -> Path:
 DATA_DIR = _data_dir()
 os.environ["EMAIL_CVS_DATA_DIR"] = str(DATA_DIR)
 
+# Pin all ML model caches inside the app data dir so nothing spills into ~/.cache
+_MODELS_DIR = DATA_DIR / "models"
+os.environ["SENTENCE_TRANSFORMERS_HOME"] = str(_MODELS_DIR)
+os.environ["HF_HOME"] = str(_MODELS_DIR / "huggingface")
+os.environ["TRANSFORMERS_CACHE"] = str(_MODELS_DIR / "huggingface" / "hub")
+
+# On first launch of the frozen binary, copy bundled resources (Ollama + its
+# dylibs + embedding model) from the PyInstaller temp dir into DATA_DIR so they
+# survive across restarts (sys._MEIPASS is wiped when the process exits).
+# Wrapped defensively: a copy failure must never prevent uvicorn from starting.
+if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+    try:
+        import shutil as _shutil
+        _meipass = Path(sys._MEIPASS)
+
+        _bundled_models = _meipass / "bundled_models"
+        if _bundled_models.exists() and not _MODELS_DIR.exists():
+            _shutil.copytree(str(_bundled_models), str(_MODELS_DIR))
+
+        # Copy the ENTIRE ollama tree (binary + lib/ dylibs), preserving layout
+        # so @rpath resolves. dirs_exist_ok lets it merge into an existing bin/.
+        _bundled_bin = _meipass / "bundled_bin"
+        _ollama_dest = DATA_DIR / "bin" / "ollama"
+        if _bundled_bin.exists() and not _ollama_dest.exists():
+            _shutil.copytree(
+                str(_bundled_bin), str(DATA_DIR / "bin"), dirs_exist_ok=True
+            )
+            if _ollama_dest.exists():
+                _ollama_dest.chmod(0o755)
+    except Exception as _exc:  # noqa: BLE001 - never block startup on this
+        print(f"[run.py] bundled-resource copy skipped: {_exc}", file=sys.stderr)
+
 
 # ---------------------------------------------------------------------------
 # 2. Find bundled Ollama sidecar

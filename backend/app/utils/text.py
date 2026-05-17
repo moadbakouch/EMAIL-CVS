@@ -12,9 +12,14 @@ CV_KEYWORDS = [
     "experience", "education", "skills", "university", "bachelor",
     "summary", "employment", "technologies", "projects", "certifications",
     "career", "curriculum", "linkedin", "profile", "objective",
-    # French
+    "work", "history", "contact", "achievements", "responsibilities",
+    "internship", "references", "awards", "languages",
+    # French (accents stripped by normalize_for_keyword_scan)
     "formation", "competences", "professionnel", "diplome", "entreprise",
-    "poste", "stage",
+    "poste", "stage", "profil", "langues", "projets", "parcours",
+    "baccalaureat", "licence", "master", "doctorat", "coordonnees",
+    "realisations", "objectif", "atouts", "interets", "adresse",
+    "telephone", "mission", "alternance", "benevolat",
     # Spanish
     "experiencia", "habilidades", "formacion",
 ]

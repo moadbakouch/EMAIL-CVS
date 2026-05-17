@@ -85,6 +85,7 @@ export default function App() {
   const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
   const [setupDismissed, setSetupDismissed] = useState(false);
   const [procStatus, setProcStatus] = useState<ProcessingStatus>({ pending: 0, totalFiles: 0 });
+  const [rejectedDismissedAt, setRejectedDismissedAt] = useState(0);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [previewWidth, setPreviewWidth] = useState(360);
@@ -225,12 +226,44 @@ export default function App() {
 
   return (
     <div className="flex h-screen min-h-[680px] flex-col overflow-hidden bg-surface">
-      {health && !health.ollama && (
+      {health && health.provider !== "gemini" && !health.ollama && (
         <div className="flex shrink-0 items-center gap-2 mx-2 mt-2 rounded-xl border border-amber-200/60 bg-amber-50/90 px-4 py-2 text-sm text-amber-800 shadow-pane">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           Ollama hors ligne — les nouveaux CVs ne seront pas traités avant le redémarrage d&apos;Ollama.
         </div>
       )}
+      {procStatus.rejectedFiles !== undefined &&
+        procStatus.rejectedFiles > 0 &&
+        rejectedDismissedAt < procStatus.rejectedFiles && (
+          <div className="flex shrink-0 items-center justify-between gap-2 mx-2 mt-2 rounded-xl border border-amber-200/60 bg-amber-50/90 px-4 py-2 text-sm text-amber-800 shadow-pane">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              {procStatus.rejectedFiles} fichier(s) non reconnu(s) comme CV et ignoré(s).
+            </div>
+            <div className="flex items-center gap-3">
+              {procStatus.rejectedDir && !!window.__TAURI__ && (
+                <button
+                  type="button"
+                  className="font-medium underline underline-offset-2 hover:text-amber-900"
+                  onClick={() => {
+                    const dir = procStatus.rejectedDir;
+                    if (dir) void import("@tauri-apps/api/shell").then(({ open }) => open(dir));
+                  }}
+                >
+                  Ouvrir le dossier
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Ignorer"
+                className="text-amber-500 hover:text-amber-800"
+                onClick={() => setRejectedDismissedAt(procStatus.rejectedFiles ?? 0)}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
       {procStatus.pending > 0 && (
         <div className="mx-2 mt-2">
           <IndexingBanner pending={procStatus.pending} totalFiles={procStatus.totalFiles} />

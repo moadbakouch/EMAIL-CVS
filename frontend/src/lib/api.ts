@@ -150,14 +150,18 @@ export async function fetchStatus(): Promise<ProcessingStatus> {
     total_files: number;
     candidate_count?: number;
     ingested_files?: number;
+    rejected_files?: number;
     resumes_dir?: string;
+    rejected_dir?: string;
   }>("/api/status");
   return {
     pending: response.data.pending,
     totalFiles: response.data.total_files,
     candidateCount: response.data.candidate_count,
     ingestedFiles: response.data.ingested_files,
+    rejectedFiles: response.data.rejected_files,
     resumesDir: response.data.resumes_dir,
+    rejectedDir: response.data.rejected_dir,
   };
 }
 

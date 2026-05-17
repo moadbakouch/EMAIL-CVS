@@ -215,6 +215,10 @@ def _effective_ollama_model() -> str:
 
 
 def _extract_with_ollama(resume_text: str) -> CandidateExtract:
+    # Read settings fresh: OLLAMA_URL is set at runtime (run.py bundled-Ollama
+    # boot, or /api/setup/start-ollama), AFTER this module was imported. The
+    # module-level `settings` would otherwise be frozen to the wrong port.
+    settings = get_settings()
     response = requests.post(
         f"{settings.ollama_url.rstrip('/')}/api/generate",
         json={
@@ -252,6 +256,7 @@ def extract_candidate(resume_text: str) -> CandidateExtract:
 
 
 def check_ollama() -> tuple[bool, str | None]:
+    settings = get_settings()
     try:
         response = requests.get(f"{settings.ollama_url.rstrip('/')}/api/tags", timeout=2)
         response.raise_for_status()
@@ -263,4 +268,4 @@ def check_ollama() -> tuple[bool, str | None]:
         return True, None
     except requests.RequestException as exc:
         logger.debug("Ollama health check failed: %s", exc)
-        return False, "Ollama is not reachable at localhost:11434."
+        return False, f"Ollama is not reachable at {settings.ollama_url}."

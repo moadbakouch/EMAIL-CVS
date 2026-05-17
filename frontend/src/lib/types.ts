@@ -81,7 +81,9 @@ export interface ProcessingStatus {
   totalFiles: number;
   candidateCount?: number;
   ingestedFiles?: number;
+  rejectedFiles?: number;
   resumesDir?: string;
+  rejectedDir?: string;
 }
 
 export interface HealthResponse {
@@ -90,6 +92,7 @@ export interface HealthResponse {
   ollama: boolean;
   ollama_message: string | null;
   embedding_model: boolean;
+  provider: "gemini" | "ollama";
 }
 
 export interface CandidateFilters {

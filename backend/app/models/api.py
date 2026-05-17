@@ -365,6 +365,7 @@ class HealthRead(BaseModel):
     ollama: bool
     ollama_message: str | None = None
     embedding_model: bool
+    provider: str = "ollama"
 
 
 class CandidateListRead(BaseModel):

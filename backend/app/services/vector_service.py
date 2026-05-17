@@ -40,7 +40,7 @@ def get_embedding_model() -> object | None:
     if not settings.load_embedding_model:
         return None
     try:
-        return _SentenceTransformer(settings.embedding_model)
+        return _SentenceTransformer(settings.embedding_model, backend="onnx")
     except Exception:
         logger.exception("Failed to load embedding model %s", settings.embedding_model)
         return None

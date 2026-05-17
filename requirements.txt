@@ -4,7 +4,7 @@ sqlalchemy
 pymupdf
 lancedb
 watchdog
-sentence-transformers
+sentence-transformers[onnx]>=3.0
 requests
 httpx
 pydantic
@@ -12,3 +12,4 @@ python-dotenv
 python-multipart
 google-auth-oauthlib
 google-api-python-client
+google-generativeai

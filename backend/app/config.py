@@ -30,6 +30,7 @@ REJECTED_PDFS_DIR = LOCAL_DATA_DIR / "rejected_pdfs"
 DB_DIR = LOCAL_DATA_DIR / "db"
 SQLITE_PATH = DB_DIR / "app.db"
 LANCEDB_PATH = DB_DIR / "lancedb"
+MODELS_DIR = LOCAL_DATA_DIR / "models"
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,7 @@ class Settings:
 
 
 def ensure_local_dirs() -> None:
-    for path in (RESUMES_DIR, REJECTED_PDFS_DIR, DB_DIR, LANCEDB_PATH):
+    for path in (RESUMES_DIR, REJECTED_PDFS_DIR, DB_DIR, LANCEDB_PATH, MODELS_DIR):
         path.mkdir(parents=True, exist_ok=True)
 
 

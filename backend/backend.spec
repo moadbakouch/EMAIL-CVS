@@ -8,13 +8,42 @@ Usage:
 """
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_all, copy_metadata
+
 block_cipher = None
+
+# Collect bundled resources if they were pre-downloaded by build_package.sh
+_SPEC_DIR = Path(SPECPATH)
+_datas = []
+_bundled_models = _SPEC_DIR / "bundled_models"
+if _bundled_models.exists():
+    _datas.append((str(_bundled_models), "bundled_models"))
+_bundled_bin = _SPEC_DIR / "bundled_bin"
+if _bundled_bin.exists():
+    _datas.append((str(_bundled_bin), "bundled_bin"))
+
+# Gemini SDK: google.generativeai + its grpc/protobuf client need full
+# collection or the packaged Gemini path fails (ModuleNotFoundError / missing
+# proto service configs). copy_metadata is required because the package reads
+# its own version via importlib.metadata at import time.
+_genai = collect_all("google.generativeai")
+_genai_lang = collect_all("google.ai.generativelanguage")
+_binaries = list(_genai[1]) + list(_genai_lang[1])
+_datas += list(_genai[0]) + list(_genai_lang[0]) + copy_metadata("google-generativeai")
+_genai_hidden = list(_genai[2]) + list(_genai_lang[2]) + [
+    "google.generativeai",
+    "google.ai.generativelanguage",
+    "google.api_core",
+]
 
 a = Analysis(
     ["run.py"],
     pathex=["."],
-    binaries=[],
-    datas=[],
+    binaries=_binaries,
+    datas=_datas,
     hiddenimports=[
         "uvicorn.logging",
         "uvicorn.loops",
@@ -48,7 +77,6 @@ a = Analysis(
         "email",
         "email.mime",
         "email.mime.multipart",
-        "aiofiles",
         "multipart",
         "python_multipart",
         "starlette",
@@ -56,6 +84,19 @@ a = Analysis(
         "pydantic_core",
         "dotenv",
         "requests",
+        "onnxruntime",
+        "onnxruntime.capi",
+        "sentence_transformers",
+        "optimum",
+        "optimum.onnxruntime",
+        "optimum.onnxruntime.modeling_ort",
+        "optimum.exporters",
+        "optimum.exporters.onnx",
+        "transformers",
+        "transformers.models",
+        "tokenizers",
+        "huggingface_hub",
+        "huggingface_hub.file_download",
         "app.main",
         "app.config",
         "app.database.database",
@@ -66,6 +107,7 @@ a = Analysis(
         "app.routes.collections",
         "app.routes.documents",
         "app.routes.health",
+        "app.routes.match",
         "app.routes.notes",
         "app.routes.settings",
         "app.routes.setup",
@@ -83,15 +125,11 @@ a = Analysis(
         "httpx",
         "httpx._transports",
         "httpx._transports.default",
-    ],
+    ] + _genai_hidden,
     excludes=[
         "torch",
         "torchvision",
         "torchaudio",
-        "sentence_transformers",
-        "transformers",
-        "tokenizers",
-        "huggingface_hub",
         "matplotlib",
         "PIL",
         "cv2",
@@ -131,5 +169,5 @@ exe = EXE(
     console=False,
     codesign_identity=None,
     entitlements_file=None,
-    target_arch="arm64",
+    target_arch=None,
 )

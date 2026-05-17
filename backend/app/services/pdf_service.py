@@ -53,8 +53,11 @@ def move_to_rejected(file_path: Path) -> Path:
 
 
 def assert_cv_like_pdf(file_path: Path) -> None:
-    first_page_text = extract_first_page_text(file_path)
-    keyword_count = count_cv_keywords(first_page_text)
-    if keyword_count < 3:
+    # Scan the whole document, not just page 1: keyword-dense sections
+    # (Expérience, Compétences) often start on page 2, and student CVs are
+    # short. Threshold of 2 still blocks non-CV PDFs (invoices, contracts).
+    full_text = extract_full_text(file_path)
+    keyword_count = count_cv_keywords(full_text)
+    if keyword_count < 2:
         move_to_rejected(file_path)
         raise RejectedDocument(f"PDF failed CV keyword gate: {file_path.name}")
