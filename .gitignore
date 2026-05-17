@@ -15,3 +15,5 @@ frontend/src-tauri/target/
 frontend/src-tauri/Cargo.lock
 tobeadded/
 training/
+BUILD.md
+frontend_report.md

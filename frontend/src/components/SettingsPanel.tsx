@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, CheckCircle2, ChevronDown, Circle, Download, Loader2, Mail, Play, Settings, Type, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { disconnectGmail, downloadOllamaStream, fetchSettings, fetchSetupStatus, pullModelStream, saveSettings, startGmailAuth, startOllama } from "../lib/api";
+import { disconnectGmail, downloadOllamaStream, fetchSettings, fetchSetupStatus, pullModelStream, saveOllamaModel, saveSettings, startGmailAuth, startOllama } from "../lib/api";
 import type { SetupStatus, UserSettings } from "../lib/types";
 
 const PULL_MODELS = [
@@ -121,6 +121,16 @@ export function SettingsPanel() {
 
   const ollamaBusy = ollamaPhase === "downloading" || ollamaPhase === "starting" || ollamaPhase === "pulling";
 
+  async function handleSelectModel(model: string) {
+    if (settings?.ollama_model === model) return;
+    try {
+      const updated = await saveOllamaModel(model);
+      setSettings(updated);
+    } catch {
+      // ignore — model still saved on next explicit save
+    }
+  }
+
   async function handleSave() {
     setSaving(true);
     try {
@@ -214,15 +224,28 @@ export function SettingsPanel() {
               )}
             </div>
 
-            {/* Models list */}
+            {/* Models list — click to set as active */}
             {setupStatus && setupStatus.models.length > 0 && (
               <div className="space-y-1">
-                {setupStatus.models.map((m) => (
-                  <div key={m} className="flex items-center gap-2 rounded-lg bg-white border border-line px-2.5 py-1.5 text-xs text-zinc-700">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                    <span className="font-mono">{m}</span>
-                  </div>
-                ))}
+                {setupStatus.models.map((m) => {
+                  const isActive = settings?.ollama_model === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => void handleSelectModel(m)}
+                      className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs text-left transition-colors ${
+                        isActive
+                          ? "border-brand-300 bg-brand-50 text-brand-800"
+                          : "border-line bg-white text-zinc-700 hover:bg-zinc-50"
+                      }`}
+                    >
+                      <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${isActive ? "text-brand-600" : "text-emerald-600"}`} />
+                      <span className="font-mono flex-1">{m}</span>
+                      {isActive && <span className="text-[10px] font-semibold text-brand-600">Actif</span>}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -255,14 +278,24 @@ export function SettingsPanel() {
             {!ollamaBusy && setupStatus && (
               <div className="space-y-2">
                 {!setupStatus.ollama_ready && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadOllama()}
-                    className="flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-brand-700 text-xs font-medium text-white hover:bg-brand-800"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Télécharger Ollama (~300 Mo)
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadOllama()}
+                      className="flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-brand-700 text-xs font-medium text-white hover:bg-brand-800"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Télécharger Ollama (~300 Mo)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleStartOllama()}
+                      className="flex h-8 w-full items-center justify-center gap-1.5 rounded-xl border border-line text-xs text-zinc-600 hover:bg-white"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      Démarrer Ollama (déjà installé)
+                    </button>
+                  </>
                 )}
                 {setupStatus.ollama_ready && !showModelPull && (
                   <button
@@ -310,16 +343,6 @@ export function SettingsPanel() {
                     </div>
                   </div>
                 )}
-                {!setupStatus.ollama_ready && ollamaPhase === "error" && (
-                  <button
-                    type="button"
-                    onClick={() => void handleStartOllama()}
-                    className="flex h-8 w-full items-center justify-center gap-1.5 rounded-xl border border-line text-xs text-zinc-600 hover:bg-white"
-                  >
-                    <Play className="h-3.5 w-3.5" />
-                    Démarrer Ollama (déjà installé)
-                  </button>
-                )}
               </div>
             )}
           </div>
@@ -344,7 +367,7 @@ export function SettingsPanel() {
             <p className="text-xs text-zinc-400">
               Obtenez votre clé sur{" "}
               <span className="font-medium text-zinc-600">aistudio.google.com/apikey</span>.
-              Avec cette clé, les CVs sont traités par Gemini 1.5 Pro au lieu d'Ollama.
+              Avec cette clé, les CVs sont traités par Gemini 2.0 Flash au lieu d'Ollama.
             </p>
           </div>
 

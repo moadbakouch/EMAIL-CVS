@@ -240,6 +240,11 @@ export async function saveSettings(geminiApiKey: string | null, fontSize?: strin
   return response.data;
 }
 
+export async function saveOllamaModel(model: string): Promise<UserSettings> {
+  const response = await api.post<UserSettings>("/api/settings", { ollama_model: model });
+  return response.data;
+}
+
 // Notes
 export async function fetchNotes(candidateId: string): Promise<CandidateNote[]> {
   const response = await api.get<CandidateNote[]>(`/api/candidates/${candidateId}/notes`);

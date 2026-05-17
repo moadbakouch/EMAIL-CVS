@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from app.config import get_settings
 from app.services import user_settings
 
 router = APIRouter(prefix="/api", tags=["settings"])
@@ -14,11 +15,13 @@ class SettingsRead(BaseModel):
     gmail_connected: bool
     gmail_user_email: str | None
     font_size: str              # "small" | "medium" | "large"
+    ollama_model: str | None    # effective active Ollama model
 
 
 class SettingsWrite(BaseModel):
     gemini_api_key: str | None = None
     font_size: str | None = None
+    ollama_model: str | None = None
 
 
 def _mask(key: str | None) -> str | None:
@@ -34,9 +37,12 @@ def _gmail_status() -> tuple[bool, str | None]:
     return False, None
 
 
-@router.get("/settings", response_model=SettingsRead)
-def get_settings_endpoint() -> SettingsRead:
-    key = user_settings.get_gemini_key()
+def _effective_ollama_model() -> str:
+    cfg = get_settings()
+    return user_settings.get_ollama_model() or cfg.ollama_model
+
+
+def _build_read(key: str | None) -> SettingsRead:
     connected, email = _gmail_status()
     return SettingsRead(
         gemini_api_key=_mask(key),
@@ -44,21 +50,25 @@ def get_settings_endpoint() -> SettingsRead:
         gmail_connected=connected,
         gmail_user_email=email,
         font_size=user_settings.get_font_size(),
+        ollama_model=_effective_ollama_model(),
     )
+
+
+@router.get("/settings", response_model=SettingsRead)
+def get_settings_endpoint() -> SettingsRead:
+    return _build_read(user_settings.get_gemini_key())
 
 
 @router.post("/settings", response_model=SettingsRead)
 def save_settings_endpoint(body: SettingsWrite) -> SettingsRead:
-    key = body.gemini_api_key.strip() if body.gemini_api_key else None
-    updates: dict = {"gemini_api_key": key or ""}
+    updates: dict = {}
+    # Only touch gemini_api_key when explicitly provided in the request body.
+    if "gemini_api_key" in body.model_fields_set:
+        updates["gemini_api_key"] = body.gemini_api_key.strip() if body.gemini_api_key else ""
     if body.font_size and body.font_size in ("small", "medium", "large"):
         updates["font_size"] = body.font_size
-    user_settings.save(updates)
-    connected, email = _gmail_status()
-    return SettingsRead(
-        gemini_api_key=_mask(key),
-        provider="gemini" if key else "ollama",
-        gmail_connected=connected,
-        gmail_user_email=email,
-        font_size=user_settings.get_font_size(),
-    )
+    if body.ollama_model and body.ollama_model.strip():
+        updates["ollama_model"] = body.ollama_model.strip()
+    if updates:
+        user_settings.save(updates)
+    return _build_read(user_settings.get_gemini_key())

@@ -1,3 +1,4 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as Popover from "@radix-ui/react-popover";
 import {
@@ -16,6 +17,7 @@ import {
   Copy,
   CopyCheck,
   Download,
+  FileSearch,
   Loader2,
   MapPin,
   MoreHorizontal,
@@ -67,6 +69,7 @@ export function CandidateTable() {
   const deleteCandidate = useCandidateStore((s) => s.deleteCandidate);
   const patchCandidate = useCandidateStore((s) => s.patchCandidate);
   const exportCurrent = useCandidateStore((s) => s.exportCurrent);
+  const matchByJD = useCandidateStore((s) => s.matchByJD);
   const toggleTagFilter = useCandidateStore((s) => s.toggleTagFilter);
   const fetchCandidates = useCandidateStore((s) => s.fetchCandidates);
   const resetFilters = useCandidateStore((s) => s.resetFilters);
@@ -86,7 +89,21 @@ export function CandidateTable() {
     }
   });
   const [isDragOver, setIsDragOver] = useState(false);
+  const [jdOpen, setJdOpen] = useState(false);
+  const [jdText, setJdText] = useState("");
+  const [jdLoading, setJdLoading] = useState(false);
   const { state: uploadState, upload } = useCvUpload();
+
+  async function handleJDMatch() {
+    if (!jdText.trim()) return;
+    setJdLoading(true);
+    try {
+      await matchByJD(jdText.trim());
+      setJdOpen(false);
+    } finally {
+      setJdLoading(false);
+    }
+  }
   const searchInputRef = useRef<HTMLInputElement>(null);
   const tableBodyRef = useRef<HTMLTableSectionElement>(null);
   const orderedIdsRef = useRef<string[]>([]);
@@ -401,6 +418,16 @@ export function CandidateTable() {
           </Popover.Content>
         </Popover.Root>
 
+        {/* JD match */}
+        <button
+          type="button"
+          onClick={() => setJdOpen(true)}
+          className="grid h-8 w-8 place-items-center rounded-xl border border-line/60 text-zinc-500 hover:bg-black/5 transition-colors"
+          title="Recherche par fiche de poste"
+        >
+          <FileSearch className="h-4 w-4" />
+        </button>
+
         {/* Export */}
         <button
           type="button"
@@ -415,13 +442,13 @@ export function CandidateTable() {
       {error && <div className="shrink-0 border-b border-line bg-red-50 px-4 py-2 text-sm text-signal-red">{error}</div>}
       {uploadState.kind === "uploading" && (
         <div className="shrink-0 border-b border-line bg-brand-50 px-4 py-2 text-sm text-brand-800">
-          Uploading {uploadState.total} file{uploadState.total === 1 ? "" : "s"}…
+          Envoi de {uploadState.total} fichier{uploadState.total === 1 ? "" : "s"}…
         </div>
       )}
       {uploadState.kind === "done" && (
         <div className="shrink-0 border-b border-line bg-green-50 px-4 py-2 text-sm text-green-800">
-          {uploadState.saved > 0 ? `${uploadState.saved} CV${uploadState.saved === 1 ? "" : "s"} added · processing` : "No PDFs uploaded"}
-          {uploadState.skipped > 0 && ` · ${uploadState.skipped} skipped`}
+          {uploadState.saved > 0 ? `${uploadState.saved} CV${uploadState.saved === 1 ? "" : "s"} ajouté${uploadState.saved === 1 ? "" : "s"} · traitement en cours` : "Aucun PDF envoyé"}
+          {uploadState.skipped > 0 && ` · ${uploadState.skipped} ignoré${uploadState.skipped === 1 ? "" : "s"}`}
         </div>
       )}
       {uploadState.kind === "error" && (
@@ -432,7 +459,7 @@ export function CandidateTable() {
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-brand-50/95 backdrop-blur-sm">
           <Upload className="mb-3 h-10 w-10 text-brand-700" />
           <p className="text-base font-semibold text-brand-800">Déposez des PDFs pour ajouter des CVs</p>
-          <p className="mt-1 text-sm text-brand-700">They&apos;ll be indexed automatically</p>
+          <p className="mt-1 text-sm text-brand-700">Ils seront indexés automatiquement</p>
         </div>
       )}
 
@@ -540,6 +567,50 @@ export function CandidateTable() {
           </div>
         )}
       </div>
+
+      <Dialog.Root open={jdOpen} onOpenChange={(v) => { setJdOpen(v); if (!v) setJdText(""); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/20 backdrop-blur-md" />
+          <Dialog.Content className="fixed left-1/2 top-[18%] z-50 w-full max-w-lg -translate-x-1/2 rounded-3xl border border-line/50 bg-white/92 backdrop-blur-3xl p-5 shadow-float focus:outline-none">
+            <div className="mb-3 flex items-center justify-between">
+              <Dialog.Title className="text-sm font-semibold">Recherche par fiche de poste</Dialog.Title>
+              <Dialog.Close asChild>
+                <button type="button" className="grid h-7 w-7 place-items-center text-zinc-500 hover:text-zinc-800">
+                  <X className="h-4 w-4" />
+                </button>
+              </Dialog.Close>
+            </div>
+            <p className="mb-3 text-xs text-zinc-500">
+              Collez une fiche de poste — les candidats les plus proches sont classés par similarité sémantique.
+            </p>
+            <textarea
+              value={jdText}
+              onChange={(e) => setJdText(e.target.value)}
+              onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void handleJDMatch(); }}
+              placeholder="Collez la description du poste ici…"
+              rows={8}
+              autoFocus
+              className="w-full resize-none rounded-xl border border-line/60 bg-white/70 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-700 transition-all"
+            />
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <Dialog.Close asChild>
+                <button type="button" className="h-9 rounded-xl border border-line px-4 text-sm text-zinc-600 hover:bg-zinc-50 transition-colors">
+                  Annuler
+                </button>
+              </Dialog.Close>
+              <button
+                type="button"
+                onClick={() => void handleJDMatch()}
+                disabled={!jdText.trim() || jdLoading}
+                className="flex h-9 items-center gap-2 rounded-xl bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                {jdLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                Rechercher
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </section>
   );
 }

@@ -11,6 +11,10 @@ from dotenv import load_dotenv
 ROOT_DIR = Path(__file__).resolve().parents[2]
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
+# Load .env files BEFORE computing paths so EMAIL_CVS_DATA_DIR set via .env is respected.
+load_dotenv(ROOT_DIR / ".env")
+load_dotenv(BACKEND_DIR / ".env")
+
 
 def _data_dir() -> Path:
     if env := os.getenv("EMAIL_CVS_DATA_DIR"):
@@ -26,10 +30,6 @@ REJECTED_PDFS_DIR = LOCAL_DATA_DIR / "rejected_pdfs"
 DB_DIR = LOCAL_DATA_DIR / "db"
 SQLITE_PATH = DB_DIR / "app.db"
 LANCEDB_PATH = DB_DIR / "lancedb"
-
-
-load_dotenv(ROOT_DIR / ".env")
-load_dotenv(BACKEND_DIR / ".env")
 
 
 @dataclass(frozen=True)

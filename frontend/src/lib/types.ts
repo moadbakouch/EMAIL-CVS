@@ -135,6 +135,7 @@ export interface UserSettings {
   gmail_connected: boolean;
   gmail_user_email: string | null;
   font_size: "small" | "medium" | "large";
+  ollama_model: string | null;
 }
 
 export const STATUS_CONFIG: Record<string, { bg: string; text: string; dot: string; label: string }> = {

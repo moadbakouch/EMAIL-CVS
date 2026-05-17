@@ -12,6 +12,7 @@ import {
   fetchCollections as apiFetchCollections,
   fetchSimilarCandidates,
   fetchTags as apiFetchTags,
+  matchJD,
   patchCandidate as apiPatch,
   removeCandidateFromCollection,
   removeTagFromCandidate,
@@ -39,6 +40,7 @@ interface CandidateState {
   fetchTags: () => Promise<void>;
   fetchCollections: () => Promise<void>;
   findSimilar: () => Promise<void>;
+  matchByJD: (jd: string) => Promise<void>;
   refreshAfterIndexing: () => void;
 
   setSearchQuery: (q: string) => void;
@@ -198,6 +200,17 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
       set({ candidates, loading: false, selectedCandidateId: candidates[0]?.id ?? selectedCandidateId });
     } catch (error) {
       set({ loading: false, error: error instanceof Error ? error.message : "Unable to fetch similar candidates." });
+    }
+  },
+
+  matchByJD: async (jd: string) => {
+    set({ loading: true, error: null });
+    try {
+      const response = await matchJD(jd);
+      const candidates = response.results.map((r) => r.candidate);
+      set({ candidates, loading: false, totalCandidates: null });
+    } catch (error) {
+      set({ loading: false, error: error instanceof Error ? error.message : "Recherche par fiche de poste échouée." });
     }
   },
 
