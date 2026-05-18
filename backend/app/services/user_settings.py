@@ -24,10 +24,6 @@ def save(data: dict[str, str]) -> None:
     _SETTINGS_FILE.write_text(json.dumps(existing, indent=2))
 
 
-def get_gemini_key() -> str | None:
-    return load().get("gemini_api_key") or None
-
-
 def get_gmail_credentials() -> dict | None:
     data = load()
     if not data.get("gmail_refresh_token"):

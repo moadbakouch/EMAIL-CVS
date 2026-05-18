@@ -17,7 +17,6 @@ import {
   MapPin,
   Phone,
   Plus,
-  Power,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
@@ -44,14 +43,15 @@ import { SettingsPanel } from "./SettingsPanel";
 type IndexState = "idle" | "loading" | { queued: number };
 
 interface SidebarFiltersProps {
-  onRestartBackend?: () => void;
   resumesDir?: string;
 }
 
-export function SidebarFilters({ onRestartBackend, resumesDir }: SidebarFiltersProps) {
+export function SidebarFilters({ resumesDir }: SidebarFiltersProps) {
   const filters = useCandidateStore((s) => s.filters);
   const skills = useCandidateStore((s) => s.skills);
   const candidates = useCandidateStore((s) => s.candidates);
+  const trashView = useCandidateStore((s) => s.trashView);
+  const setTrashView = useCandidateStore((s) => s.setTrashView);
   const allTags = useCandidateStore((s) => s.allTags);
   const allCollections = useCandidateStore((s) => s.allCollections);
   const setExperienceRange = useCandidateStore((s) => s.setExperienceRange);
@@ -74,7 +74,6 @@ export function SidebarFilters({ onRestartBackend, resumesDir }: SidebarFiltersP
   const deleteCollection = useCandidateStore((s) => s.deleteCollection);
   const deleteTag = useCandidateStore((s) => s.deleteTag);
   const [indexState, setIndexState] = useState<IndexState>("idle");
-  const [restarting, setRestarting] = useState(false);
   const [customDateOpen, setCustomDateOpen] = useState(false);
   const { state: uploadState, upload } = useCvUpload();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -641,23 +640,22 @@ export function SidebarFilters({ onRestartBackend, resumesDir }: SidebarFiltersP
         {indexError && (
           <p className="text-center text-xs text-red-600">{indexError}</p>
         )}
-        {onRestartBackend && (
-          <button
-            type="button"
-            disabled={restarting}
-            onClick={async () => {
-              setRestarting(true);
-              try { await Promise.resolve(onRestartBackend()); } catch { /* ignore */ }
-              setRestarting(false);
-            }}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-line text-sm font-medium text-zinc-600 hover:bg-black/5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {restarting
-              ? <><Loader2 className="h-4 w-4 animate-spin" /> Relance en cours…</>
-              : <><Power className="h-4 w-4" /> Redémarrer le backend</>
-            }
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => setTrashView(!trashView)}
+          className={`flex h-10 w-full items-center justify-center gap-2 rounded-xl border text-sm font-medium transition-colors ${
+            trashView
+              ? "border-brand-600 bg-brand-50 text-brand-700"
+              : "border-line text-zinc-600 hover:bg-black/5"
+          }`}
+          title="Candidats supprimés — restaurer ou supprimer définitivement"
+        >
+          {trashView ? (
+            <><RotateCcw className="h-4 w-4" /> Retour à la liste</>
+          ) : (
+            <><Trash2 className="h-4 w-4" /> Récemment supprimés</>
+          )}
+        </button>
         <SettingsPanel />
       </div>
     </aside>

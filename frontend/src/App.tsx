@@ -78,6 +78,19 @@ export default function App() {
   const filters = useCandidateStore((s) => s.filters);
   const viewMode = useCandidateStore((s) => s.viewMode);
   const selectedCandidateId = useCandidateStore((s) => s.selectedCandidateId);
+  const setSettingsOpen = useCandidateStore((s) => s.setSettingsOpen);
+
+  // Native macOS menu: "Réglages…" (Cmd+,) emits this from the Rust side.
+  useEffect(() => {
+    if (!window.__TAURI__) return;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen("open-settings", () => setSettingsOpen(true)).then((u) => {
+        unlisten = u;
+      }),
+    );
+    return () => unlisten?.();
+  }, [setSettingsOpen]);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [checking, setChecking] = useState(true);
@@ -259,7 +272,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen min-h-[680px] flex-col overflow-hidden bg-surface">
-      {health && health.provider !== "gemini" && !health.ollama && (
+      {health && !health.ollama && (
         <div className="flex shrink-0 items-center gap-2 mx-2 mt-2 rounded-xl border border-amber-200/60 bg-amber-50/90 px-4 py-2 text-sm text-amber-800 shadow-pane">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           Ollama hors ligne — les nouveaux CVs ne seront pas traités avant le redémarrage d&apos;Ollama.
@@ -276,8 +289,7 @@ export default function App() {
               )}
               <p className="mt-0.5 text-xs text-red-700">{procStatus.lastError}</p>
               <p className="mt-0.5 text-xs text-red-500">
-                Ouvrez « Paramètres » dans la barre latérale pour changer de clé Gemini ou
-                basculer sur Ollama.
+                Ouvrez « Paramètres » pour vérifier qu&apos;Ollama et un modèle sont bien installés.
               </p>
             </div>
           </div>
@@ -341,7 +353,7 @@ export default function App() {
             style={{ width: sidebarWidth, minWidth: sidebarWidth }}
             className="min-h-0 rounded-2xl overflow-hidden shadow-panel glass shrink-0"
           >
-            <SidebarFilters onRestartBackend={() => void restartBackend()} resumesDir={procStatus.resumesDir} />
+            <SidebarFilters resumesDir={procStatus.resumesDir} />
           </div>
           <DragHandle onDrag={(dx) => setSidebarWidth((w) => clamp(w + dx, 160, 420))} />
           <div className="min-h-0 flex-1 rounded-2xl overflow-hidden shadow-panel glass-light min-w-0">

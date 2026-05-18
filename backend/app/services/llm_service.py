@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import logging
-import re
-import time
 
 import requests
 
@@ -75,108 +73,6 @@ def _extraction_schema() -> dict:
             "work_history", "role_category", "cv_language",
         ],
     }
-
-
-_GEMINI_MODEL = "gemini-2.0-flash"
-_GEMINI_MAX_RETRIES = 4
-
-
-def _gemini_retry_delay(exc: Exception) -> float | None:
-    """Return seconds to wait before retrying a 429, or None if not retryable."""
-    msg = str(exc)
-    if "429" not in msg and "quota" not in msg.lower() and "rate" not in msg.lower():
-        return None
-    # Daily quota is gone — no point retrying, must wait until reset
-    if "PerDay" in msg or "PerDayPer" in msg:
-        return None
-    # "Please retry in 51.68s" — most reliable source in the error message
-    m = re.search(r"retry in (\d+(?:\.\d+)?)\s*s", msg, re.IGNORECASE)
-    if m:
-        return float(m.group(1)) + 2
-    # Fall back to proto field: "retry_delay { seconds: 51 }"
-    m = re.search(r"retry_delay\s*\{[^}]*seconds:\s*(\d+)", msg, re.IGNORECASE | re.DOTALL)
-    if m:
-        return float(m.group(1)) + 2
-    return 65.0
-
-
-def _extract_with_gemini(resume_text: str, api_key: str) -> CandidateExtract:
-    import google.generativeai as genai
-    genai.configure(api_key=api_key)
-    model = genai.GenerativeModel(
-        _GEMINI_MODEL,
-        system_instruction="You extract structured candidate data from resumes. Return only valid JSON, no prose.",
-    )
-    last_exc: Exception | None = None
-    for attempt in range(_GEMINI_MAX_RETRIES):
-        try:
-            response = model.generate_content(
-                build_extraction_prompt(resume_text),
-                generation_config=genai.GenerationConfig(
-                    temperature=0.0,
-                    response_mime_type="application/json",
-                ),
-            )
-            raw = response.text or ""
-            logger.debug("Gemini raw response (first 500 chars): %.500s", raw)
-            try:
-                parsed = parse_json_object(raw)
-                return CandidateExtract.model_validate(parsed)
-            except Exception as parse_exc:
-                logger.error(
-                    "Failed to parse Gemini response: %s | Raw (first 1000): %.1000s",
-                    parse_exc, raw,
-                )
-                raise
-        except Exception as exc:
-            last_exc = exc
-            wait = _gemini_retry_delay(exc)
-            if wait is None or attempt == _GEMINI_MAX_RETRIES - 1:
-                raise
-            logger.warning("Gemini rate-limited, retrying in %.0fs (attempt %d/%d)", wait, attempt + 1, _GEMINI_MAX_RETRIES)
-            time.sleep(wait)
-    raise last_exc  # type: ignore[misc]
-
-
-def validate_gemini_key(api_key: str) -> tuple[bool, str]:
-    """Probe a Gemini key with a 1-token call. (usable, human message).
-
-    Distinguishes: works, recognised-but-no-quota, invalid/unauthorised,
-    SDK-missing, network — so the UI can tell the user what to actually fix.
-    """
-    if not api_key or not api_key.strip():
-        return False, "Aucune clé fournie."
-    try:
-        import google.generativeai as genai
-
-        genai.configure(api_key=api_key.strip())
-        model = genai.GenerativeModel(_GEMINI_MODEL)
-        model.generate_content(
-            "ping",
-            generation_config=genai.GenerationConfig(
-                max_output_tokens=1, temperature=0.0
-            ),
-        )
-        return True, "Clé valide et fonctionnelle."
-    except Exception as exc:  # noqa: BLE001 - classify for the user
-        s = str(exc)
-        if "RESOURCE_EXHAUSTED" in s or "429" in s or "exceeded your current quota" in s:
-            return False, (
-                "Clé reconnue mais quota épuisé. Activez la facturation ou "
-                "l'API « Generative Language » sur le projet Google de cette clé."
-            )
-        if (
-            "API_KEY_INVALID" in s
-            or "API key not valid" in s
-            or "PermissionDenied" in s
-            or "permission_denied" in s.lower()
-            or "403" in s
-        ):
-            return False, "Clé API invalide ou non autorisée pour Gemini."
-        if "ModuleNotFoundError" in s or "No module named" in s:
-            return False, "SDK Gemini indisponible dans cette version de l'application."
-        first = s.strip().splitlines()[0] if s.strip() else exc.__class__.__name__
-        return False, f"Échec de la validation : {first[:200]}"
 
 
 _MODEL_RANK = [
@@ -263,11 +159,6 @@ def _is_effectively_empty(e: CandidateExtract) -> bool:
 
 
 def extract_candidate(resume_text: str) -> CandidateExtract:
-    from app.services.user_settings import get_gemini_key
-    api_key = get_gemini_key()
-    if api_key:
-        logger.debug("Extracting via Gemini")
-        return _extract_with_gemini(resume_text, api_key)
     logger.debug("Extracting via Ollama")
     result = _extract_with_ollama(resume_text)
     # Safety net for any CV: if the primary model produced nothing usable,

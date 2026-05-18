@@ -31,7 +31,6 @@ class SetupStatus(BaseModel):
     needs_setup: bool
     ollama_ready: bool
     models: list[str]
-    gemini_configured: bool
 
 
 async def _ollama_tags(ollama_url: str) -> list[str]:
@@ -47,10 +46,7 @@ async def _ollama_tags(ollama_url: str) -> list[str]:
 @router.get("/status", response_model=SetupStatus)
 async def get_setup_status() -> SetupStatus:
     cfg = get_settings()
-    saved = user_settings.load()
-    gemini_configured = bool(saved.get("gemini_api_key"))
     models = await _ollama_tags(cfg.ollama_url)
-    ollama_ready = len(models) >= 0  # True even when 0 models — Ollama is up
 
     # Check Ollama actually responds
     try:
@@ -60,15 +56,13 @@ async def get_setup_status() -> SetupStatus:
     except Exception:
         ollama_ready = False
 
-    # needs_setup when we have no way to process CVs
-    has_usable_model = gemini_configured or bool(models)
-    needs_setup = not has_usable_model
+    # 100% local: setup is needed only when no Ollama model is installed.
+    needs_setup = not bool(models)
 
     return SetupStatus(
         needs_setup=needs_setup,
         ollama_ready=ollama_ready,
         models=models,
-        gemini_configured=gemini_configured,
     )
 
 

@@ -417,8 +417,15 @@ def list_candidates(
     cv_language: list[str] | None = None,
     duplicates_only: bool | None = None,
     needs_review: bool | None = None,
+    deleted_only: bool = False,
 ) -> list[Candidate]:
     statement = candidate_query().order_by(Candidate.parsed_at.desc())
+    # Recently-deleted view shows only soft-deleted rows; every other view
+    # hides them.
+    if deleted_only:
+        statement = statement.where(Candidate.deleted_at.isnot(None))
+    else:
+        statement = statement.where(Candidate.deleted_at.is_(None))
     if min_experience is not None:
         statement = statement.where(
             or_(Candidate.years_of_experience >= min_experience, Candidate.years_of_experience.is_(None))
@@ -531,7 +538,28 @@ def patch_candidate(db: Session, candidate_id: str, data: dict) -> Candidate | N
     return candidate
 
 
+def soft_delete_candidate(db: Session, candidate_id: str) -> bool:
+    """Move a candidate to 'recently deleted' (reversible)."""
+    candidate = db.get(Candidate, candidate_id)
+    if not candidate:
+        return False
+    candidate.deleted_at = datetime.utcnow()
+    db.commit()
+    return True
+
+
+def restore_candidate(db: Session, candidate_id: str) -> bool:
+    """Bring a soft-deleted candidate back to the live list."""
+    candidate = db.get(Candidate, candidate_id)
+    if not candidate:
+        return False
+    candidate.deleted_at = None
+    db.commit()
+    return True
+
+
 def delete_candidate(db: Session, candidate_id: str) -> bool:
+    """Permanent purge — removes the row, its notes and its vector."""
     candidate = db.get(Candidate, candidate_id)
     if not candidate:
         return False

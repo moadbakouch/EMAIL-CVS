@@ -25,19 +25,8 @@ _bundled_bin = _SPEC_DIR / "bundled_bin"
 if _bundled_bin.exists():
     _datas.append((str(_bundled_bin), "bundled_bin"))
 
-# Gemini SDK: google.generativeai + its grpc/protobuf client need full
-# collection or the packaged Gemini path fails (ModuleNotFoundError / missing
-# proto service configs). copy_metadata is required because the package reads
-# its own version via importlib.metadata at import time.
-_genai = collect_all("google.generativeai")
-_genai_lang = collect_all("google.ai.generativelanguage")
-_binaries = list(_genai[1]) + list(_genai_lang[1])
-_datas += list(_genai[0]) + list(_genai_lang[0]) + copy_metadata("google-generativeai")
-_genai_hidden = list(_genai[2]) + list(_genai_lang[2]) + [
-    "google.generativeai",
-    "google.ai.generativelanguage",
-    "google.api_core",
-]
+# The app is 100% local — Gemini/google-generativeai was removed entirely.
+_binaries = []
 
 # sentence_transformers imports `from sklearn.metrics import pairwise_distances`
 # at top-level (via .backend -> .util -> .similarity). Without sklearn+scipy
@@ -140,7 +129,7 @@ a = Analysis(
         "httpx",
         "httpx._transports",
         "httpx._transports.default",
-    ] + _genai_hidden + _ml_hidden,
+    ] + _ml_hidden,
     excludes=[
         "torch",
         "torchvision",

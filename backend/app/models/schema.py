@@ -56,6 +56,8 @@ class Candidate(Base):
         String, ForeignKey("candidates.id", ondelete="SET NULL"), nullable=True, index=True
     )
     needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Soft delete: set on "delete", cleared on "restore". NULL = live row.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
 
     skills: Mapped[list[Skill]] = relationship(
         secondary=candidate_skills,

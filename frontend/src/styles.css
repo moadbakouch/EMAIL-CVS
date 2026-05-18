@@ -21,6 +21,19 @@ body {
 
 button, input, select, textarea { font: inherit; }
 
+/* The app is a tool, not a document — block accidental text selection
+   site-wide (the whole UI was selectable like one big PDF). Inputs,
+   textareas, contenteditable and anything explicitly opted-in with
+   .selectable (CV preview text, copyable detail fields) stay selectable. */
+* {
+  -webkit-user-select: none;
+  user-select: none;
+}
+input, textarea, [contenteditable="true"], .selectable, .selectable * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* Tahoe glass / vibrancy */
 .glass {
   background: rgba(255,255,255,0.78);

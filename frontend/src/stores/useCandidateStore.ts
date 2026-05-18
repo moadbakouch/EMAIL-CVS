@@ -14,8 +14,10 @@ import {
   fetchTags as apiFetchTags,
   matchJD,
   patchCandidate as apiPatch,
+  purgeCandidate as apiPurgeCandidate,
   removeCandidateFromCollection,
   removeTagFromCandidate,
+  restoreCandidate as apiRestoreCandidate,
 } from "../lib/api";
 import type { Candidate, CandidateFilters, Collection, Tag } from "../lib/types";
 
@@ -35,6 +37,8 @@ interface CandidateState {
   viewMode: ViewMode;
   loading: boolean;
   error: string | null;
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
 
   fetchCandidates: () => Promise<void>;
   fetchTags: () => Promise<void>;
@@ -72,6 +76,10 @@ interface CandidateState {
 
   patchCandidate: (candidateId: string, data: Partial<Candidate>) => Promise<void>;
   deleteCandidate: (candidateId: string) => Promise<void>;
+  restoreCandidate: (candidateId: string) => Promise<void>;
+  purgeCandidate: (candidateId: string) => Promise<void>;
+  trashView: boolean;
+  setTrashView: (on: boolean) => void;
   addTag: (candidateId: string, tagId: string) => Promise<void>;
   removeTag: (candidateId: string, tagId: string) => Promise<void>;
   addToCollection: (candidateId: string, collectionId: string) => Promise<void>;
@@ -123,9 +131,17 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
   viewMode: "list",
   loading: false,
   error: null,
+  settingsOpen: false,
+  setSettingsOpen: (open) => set({ settingsOpen: open }),
+  trashView: false,
+
+  setTrashView: (on) => {
+    set({ trashView: on, selectedIds: [], selectionAnchorId: null });
+    void get().fetchCandidates();
+  },
 
   fetchCandidates: async () => {
-    const { filters, searchQuery } = get();
+    const { filters, searchQuery, trashView } = get();
     set({ loading: true, error: null });
     try {
       const payload = await fetchCandidates({
@@ -148,6 +164,7 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
         cvLanguage: filters.selectedLanguages.length > 0 ? filters.selectedLanguages : undefined,
         duplicatesOnly: filters.duplicatesOnly,
         needsReviewOnly: filters.needsReviewOnly,
+        deletedOnly: trashView,
       });
       set((state) => {
         const present = new Set(payload.candidates.map((c) => c.id));
@@ -393,10 +410,12 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
     void get().fetchCandidates();
   },
 
+  // A plain click only sets the *active* (previewed) row — it must NOT add
+  // to selectedIds. Bulk selection (which drives the bottom action bar) is
+  // checkbox-only now, so a single click can never trigger it.
   selectCandidate: (candidateId) =>
     set({
       selectedCandidateId: candidateId,
-      selectedIds: [candidateId],
       selectionAnchorId: candidateId,
       viewMode: "list",
     }),
@@ -452,8 +471,9 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
       selectionAnchorId: state.selectionAnchorId ?? orderedIds[0] ?? null,
       viewMode: "list",
     })),
-  clearSelection: () =>
-    set({ selectedCandidateId: null, selectedIds: [], selectionAnchorId: null }),
+  // Clears only the bulk (checkbox) selection — the active/previewed row is
+  // independent and stays put so the preview pane doesn't flicker shut.
+  clearSelection: () => set({ selectedIds: [], selectionAnchorId: null }),
   openProfile: (candidateId) =>
     set((state) => ({
       viewMode: "profile",
@@ -469,6 +489,26 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
 
   deleteCandidate: async (candidateId) => {
     await apiDeleteCandidate(candidateId);
+    set((state) => ({
+      candidates: state.candidates.filter((c) => c.id !== candidateId),
+      selectedCandidateId: state.selectedCandidateId === candidateId ? null : state.selectedCandidateId,
+      selectedIds: state.selectedIds.filter((id) => id !== candidateId),
+      selectionAnchorId: state.selectionAnchorId === candidateId ? null : state.selectionAnchorId,
+    }));
+  },
+
+  restoreCandidate: async (candidateId) => {
+    await apiRestoreCandidate(candidateId);
+    set((state) => ({
+      candidates: state.candidates.filter((c) => c.id !== candidateId),
+      selectedCandidateId: state.selectedCandidateId === candidateId ? null : state.selectedCandidateId,
+      selectedIds: state.selectedIds.filter((id) => id !== candidateId),
+      selectionAnchorId: state.selectionAnchorId === candidateId ? null : state.selectionAnchorId,
+    }));
+  },
+
+  purgeCandidate: async (candidateId) => {
+    await apiPurgeCandidate(candidateId);
     set((state) => ({
       candidates: state.candidates.filter((c) => c.id !== candidateId),
       selectedCandidateId: state.selectedCandidateId === candidateId ? null : state.selectedCandidateId,

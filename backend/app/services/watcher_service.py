@@ -23,17 +23,12 @@ _recent_failures: deque[dict[str, str]] = deque(maxlen=20)
 
 def _summarize_error(exc: Exception) -> str:
     s = str(exc)
-    if "RESOURCE_EXHAUSTED" in s or "429" in s or "exceeded your current quota" in s:
-        return (
-            "Gemini : quota d'API dépassé (clé sans quota ou facturation "
-            "désactivée). Ouvrez Paramètres pour changer de clé ou passer à Ollama."
-        )
-    if "google.api_core.exceptions.PermissionDenied" in s or "API key not valid" in s or "API_KEY_INVALID" in s:
-        return "Gemini : clé API invalide. Ouvrez Paramètres pour la corriger ou passer à Ollama."
-    if "ModuleNotFoundError" in s or "No module named" in s:
-        return f"Fournisseur IA indisponible : {s.strip().splitlines()[0][:200]}"
     if "ConnectionError" in s or "Connection refused" in s or "Max retries" in s:
-        return "Ollama injoignable. Ouvrez Paramètres pour (re)démarrer Ollama ou utiliser Gemini."
+        return "Ollama injoignable. Ouvrez Paramètres pour (re)démarrer Ollama."
+    if "timed out" in s.lower() or "ReadTimeout" in s:
+        return "Ollama n'a pas répondu à temps (modèle lent ou surchargé). Réessayez."
+    if "ModuleNotFoundError" in s or "No module named" in s:
+        return f"Composant IA indisponible : {s.strip().splitlines()[0][:200]}"
     first = s.strip().splitlines()[0] if s.strip() else exc.__class__.__name__
     return first[:240]
 

@@ -19,6 +19,8 @@ from app.services.candidate_service import (
     list_candidates,
     list_skill_names,
     patch_candidate,
+    restore_candidate,
+    soft_delete_candidate,
 )
 from app.services.vector_service import similar_candidate_ids
 
@@ -112,10 +114,12 @@ def candidates_index(
     cv_language: list[str] = Query(default_factory=list),
     duplicates_only: bool | None = Query(default=None),
     needs_review: bool | None = Query(default=None),
+    deleted_only: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> CandidateListRead:
     candidates = list_candidates(
         db,
+        deleted_only=deleted_only,
         min_experience=min_experience,
         max_experience=max_experience,
         skills=skills or None,
@@ -134,7 +138,9 @@ def candidates_index(
         duplicates_only=duplicates_only,
         needs_review=needs_review,
     )
-    total_candidates = db.scalar(select(func.count()).select_from(Candidate)) or 0
+    total_candidates = db.scalar(
+        select(func.count()).select_from(Candidate).where(Candidate.deleted_at.is_(None))
+    ) or 0
     return CandidateListRead(
         candidates=candidates,
         skills=list_skill_names(db),
@@ -166,6 +172,22 @@ def candidates_update(
 
 @router.delete("/{candidate_id}")
 def candidates_delete(candidate_id: str, db: Session = Depends(get_db)) -> dict[str, bool]:
+    """Soft delete — moves the candidate to 'recently deleted' (reversible)."""
+    if not soft_delete_candidate(db, candidate_id):
+        raise HTTPException(status_code=404, detail="Candidate not found.")
+    return {"ok": True}
+
+
+@router.post("/{candidate_id}/restore")
+def candidates_restore(candidate_id: str, db: Session = Depends(get_db)) -> dict[str, bool]:
+    if not restore_candidate(db, candidate_id):
+        raise HTTPException(status_code=404, detail="Candidate not found.")
+    return {"ok": True}
+
+
+@router.delete("/{candidate_id}/purge")
+def candidates_purge(candidate_id: str, db: Session = Depends(get_db)) -> dict[str, bool]:
+    """Permanent, irreversible deletion (used from the recently-deleted view)."""
     if not delete_candidate(db, candidate_id):
         raise HTTPException(status_code=404, detail="Candidate not found.")
     return {"ok": True}

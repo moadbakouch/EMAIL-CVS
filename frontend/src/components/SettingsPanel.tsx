@@ -1,8 +1,9 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, CheckCircle2, ChevronDown, Circle, Download, Loader2, Mail, Play, Settings, Type, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { disconnectGmail, downloadOllamaStream, fetchSettings, fetchSetupStatus, pullModelStream, saveOllamaModel, saveSettings, startGmailAuth, startOllama, validateGemini } from "../lib/api";
+import { disconnectGmail, downloadOllamaStream, fetchSettings, fetchSetupStatus, pullModelStream, saveOllamaModel, saveSettings, startGmailAuth, startOllama } from "../lib/api";
 import type { SetupStatus, UserSettings } from "../lib/types";
+import { useCandidateStore } from "../stores/useCandidateStore";
 
 const PULL_MODELS = [
   { id: "qwen2.5-coder:7b", label: "Qwen 2.5 Coder 7B", size: "~4,5 Go" },
@@ -18,14 +19,12 @@ function applyFontSize(size: string) {
 }
 
 export function SettingsPanel() {
-  const [open, setOpen] = useState(false);
+  const open = useCandidateStore((s) => s.settingsOpen);
+  const setOpen = useCandidateStore((s) => s.setSettingsOpen);
   const [settings, setSettings] = useState<UserSettings | null>(null);
-  const [keyInput, setKeyInput] = useState("");
   const [fontSize, setFontSize] = useState<"small" | "medium" | "large">("medium");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [testingKey, setTestingKey] = useState(false);
-  const [keyTest, setKeyTest] = useState<{ valid: boolean; message: string } | null>(null);
   const [gmailConnecting, setGmailConnecting] = useState(false);
   const gmailPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -44,7 +43,6 @@ export function SettingsPanel() {
     if (!open) return;
     void fetchSettings().then((s) => {
       setSettings(s);
-      setKeyInput("");
       setFontSize(s.font_size ?? "medium");
       applyFontSize(s.font_size ?? "medium");
     });
@@ -133,34 +131,11 @@ export function SettingsPanel() {
     }
   }
 
-  async function handleTestKey() {
-    setTestingKey(true);
-    setKeyTest(null);
-    try {
-      const r = await validateGemini(keyInput.trim() || undefined);
-      setKeyTest(r);
-    } catch {
-      setKeyTest({ valid: false, message: "Erreur réseau lors de la validation." });
-    } finally {
-      setTestingKey(false);
-    }
-  }
-
   async function handleSave() {
     setSaving(true);
     try {
-      // Mandatory validity check: never persist a Gemini key that doesn't work.
-      if (keyInput.trim()) {
-        const r = await validateGemini(keyInput.trim());
-        setKeyTest(r);
-        if (!r.valid) {
-          setSaving(false);
-          return;
-        }
-      }
-      const updated = await saveSettings(keyInput.trim() || null, fontSize);
+      const updated = await saveSettings(fontSize);
       setSettings(updated);
-      setKeyInput("");
       applyFontSize(fontSize);
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
@@ -168,8 +143,6 @@ export function SettingsPanel() {
       setSaving(false);
     }
   }
-
-  const provider = settings?.provider ?? "ollama";
 
   async function handleConnectGmail() {
     setGmailConnecting(true);
@@ -227,12 +200,10 @@ export function SettingsPanel() {
             </Dialog.Close>
           </div>
 
-          {/* Provider status */}
+          {/* Provider status — the app is 100% local */}
           <div className="mb-5 flex items-center gap-2 rounded border border-line bg-zinc-50 px-3 py-2 text-sm">
-            <span className={`h-2 w-2 rounded-full ${provider === "gemini" ? "bg-green-500" : "bg-zinc-400"}`} />
-            <span className="text-zinc-700">
-              {provider === "gemini" ? "Utilise Gemini 2.0 Flash" : "Utilise Ollama en local"}
-            </span>
+            <span className={`h-2 w-2 rounded-full ${setupStatus?.ollama_ready ? "bg-green-500" : "bg-zinc-400"}`} />
+            <span className="text-zinc-700">100 % local — traitement des CVs par Ollama</span>
           </div>
 
           {/* Ollama section */}
@@ -371,47 +342,6 @@ export function SettingsPanel() {
             )}
           </div>
 
-          {/* Gemini key section */}
-          <div className="space-y-2">
-            <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-              Clé API Gemini
-            </label>
-            {settings?.gemini_api_key && (
-              <p className="text-xs text-zinc-500">
-                Actuelle : <span className="font-mono">{settings.gemini_api_key}</span>
-              </p>
-            )}
-            <input
-              type="password"
-              value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
-              placeholder={settings?.gemini_api_key ? "Nouvelle clé pour remplacer…" : "AIza…"}
-              className="h-10 w-full rounded-xl border border-line/60 bg-white/70 px-3 text-sm font-mono outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-500/30 transition-all"
-            />
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleTestKey()}
-                disabled={testingKey || (!keyInput.trim() && !settings?.gemini_api_key)}
-                className="flex h-8 items-center gap-1.5 rounded-xl border border-line px-3 text-xs font-medium text-zinc-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {testingKey ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                {testingKey ? "Test en cours…" : "Tester la clé"}
-              </button>
-              {keyTest && (
-                <span className={`text-xs ${keyTest.valid ? "text-green-600" : "text-red-600"}`}>
-                  {keyTest.valid ? "✓ " : "✕ "}
-                  {keyTest.message}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-zinc-400">
-              Obtenez votre clé sur{" "}
-              <span className="font-medium text-zinc-600">aistudio.google.com/apikey</span>.
-              Avec cette clé, les CVs sont traités par Gemini 2.0 Flash au lieu d'Ollama.
-            </p>
-          </div>
-
           {/* Font size section */}
           <div className="mt-5 space-y-2 border-t border-line pt-5">
             <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500 flex items-center gap-1.5">
@@ -473,31 +403,20 @@ export function SettingsPanel() {
             </p>
           </div>
 
-          <div className="mt-5 flex items-center justify-between">
-            {settings?.gemini_api_key && (
-              <button
-                type="button"
-                onClick={() => { setKeyInput(""); void saveSettings(null, fontSize).then((s) => { setSettings(s); applyFontSize(fontSize); }); }}
-                className="text-xs text-zinc-500 hover:text-signal-red"
-              >
-                Supprimer la clé (utiliser Ollama)
-              </button>
+          <div className="mt-5 flex items-center justify-end gap-2">
+            {saved && (
+              <span className="flex items-center gap-1 text-xs text-green-600">
+                <Check className="h-3.5 w-3.5" /> Enregistré
+              </span>
             )}
-            <div className="ml-auto flex items-center gap-2">
-              {saved && (
-                <span className="flex items-center gap-1 text-xs text-green-600">
-                  <Check className="h-3.5 w-3.5" /> Enregistré
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => void handleSave()}
-                disabled={saving || (!keyInput.trim() && fontSize === (settings?.font_size ?? "medium"))}
-                className="flex h-9 items-center gap-2 border border-brand-700 px-4 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {saving ? "Enregistrement…" : "Enregistrer"}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={saving || fontSize === (settings?.font_size ?? "medium")}
+              className="flex h-9 items-center gap-2 border border-brand-700 px-4 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {saving ? "Enregistrement…" : "Enregistrer"}
+            </button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

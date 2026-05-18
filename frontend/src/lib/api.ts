@@ -31,6 +31,7 @@ export async function fetchCandidates(params: {
   cvLanguage?: string[];
   duplicatesOnly?: boolean | null;
   needsReviewOnly?: boolean | null;
+  deletedOnly?: boolean;
 }): Promise<CandidateListResponse> {
   const response = await api.get<CandidateListResponse>("/api/candidates", {
     params: {
@@ -51,6 +52,7 @@ export async function fetchCandidates(params: {
       cv_language: params.cvLanguage,
       duplicates_only: params.duplicatesOnly ?? undefined,
       needs_review: params.needsReviewOnly ?? undefined,
+      deleted_only: params.deletedOnly ? true : undefined,
     },
     paramsSerializer: { indexes: null },
   });
@@ -97,7 +99,16 @@ export async function patchCandidate(
 }
 
 export async function deleteCandidate(candidateId: string): Promise<void> {
+  // Soft delete — backend moves it to "recently deleted".
   await api.delete(`/api/candidates/${candidateId}`);
+}
+
+export async function restoreCandidate(candidateId: string): Promise<void> {
+  await api.post(`/api/candidates/${candidateId}/restore`);
+}
+
+export async function purgeCandidate(candidateId: string): Promise<void> {
+  await api.delete(`/api/candidates/${candidateId}/purge`);
 }
 
 export async function addTagToCandidate(candidateId: string, tagId: string): Promise<Candidate> {
@@ -242,22 +253,10 @@ export async function fetchSettings(): Promise<UserSettings> {
   return response.data;
 }
 
-export async function saveSettings(geminiApiKey: string | null, fontSize?: string): Promise<UserSettings> {
+export async function saveSettings(fontSize?: string): Promise<UserSettings> {
   const response = await api.post<UserSettings>("/api/settings", {
-    gemini_api_key: geminiApiKey,
     font_size: fontSize,
   });
-  return response.data;
-}
-
-export async function validateGemini(
-  apiKey?: string,
-): Promise<{ valid: boolean; message: string }> {
-  const response = await api.post<{ valid: boolean; message: string }>(
-    "/api/settings/validate-gemini",
-    { api_key: apiKey ?? null },
-    { timeout: 30000 },
-  );
   return response.data;
 }
 

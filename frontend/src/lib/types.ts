@@ -102,7 +102,7 @@ export interface HealthResponse {
   ollama: boolean;
   ollama_message: string | null;
   embedding_model: boolean;
-  provider: "gemini" | "ollama";
+  provider: "ollama";
 }
 
 export interface CandidateFilters {
@@ -144,8 +144,7 @@ export interface CandidateNote {
 }
 
 export interface UserSettings {
-  gemini_api_key: string | null;
-  provider: "gemini" | "ollama";
+  provider: "ollama";
   gmail_connected: boolean;
   gmail_user_email: string | null;
   font_size: "small" | "medium" | "large";
@@ -166,7 +165,6 @@ export interface SetupStatus {
   needs_setup: boolean;
   ollama_ready: boolean;
   models: string[];
-  gemini_configured: boolean;
 }
 
 export const TAG_PALETTE = [

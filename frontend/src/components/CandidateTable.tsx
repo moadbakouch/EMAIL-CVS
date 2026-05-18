@@ -11,7 +11,10 @@ import {
 } from "@tanstack/react-table";
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   ArrowDownUp,
+  Check,
   CheckCircle2,
   Columns3,
   Copy,
@@ -21,6 +24,7 @@ import {
   Loader2,
   MapPin,
   MoreHorizontal,
+  Plus,
   RotateCcw,
   Search,
   Tag,
@@ -29,9 +33,15 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useCvUpload } from "../hooks/useCvUpload";
-import { STATUS_CONFIG, formatExperience, type Candidate } from "../lib/types";
+import {
+  ALL_STATUSES,
+  STATUS_CONFIG,
+  TAG_PALETTE,
+  formatExperience,
+  type Candidate,
+} from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
 import { fullName, hasDisplayName } from "../lib/utils";
 import { Missing } from "./Missing";
@@ -74,6 +84,16 @@ export function CandidateTable() {
   const toggleTagFilter = useCandidateStore((s) => s.toggleTagFilter);
   const fetchCandidates = useCandidateStore((s) => s.fetchCandidates);
   const resetFilters = useCandidateStore((s) => s.resetFilters);
+  const trashView = useCandidateStore((s) => s.trashView);
+  const allTags = useCandidateStore((s) => s.allTags);
+  const fetchTags = useCandidateStore((s) => s.fetchTags);
+  const addTag = useCandidateStore((s) => s.addTag);
+  const removeTag = useCandidateStore((s) => s.removeTag);
+  const createTag = useCandidateStore((s) => s.createTag);
+
+  useEffect(() => {
+    if (allTags.length === 0) void fetchTags();
+  }, [allTags.length, fetchTags]);
 
   const [sorting, setSorting] = useState<SortingState>(() => {
     try {
@@ -90,6 +110,7 @@ export function CandidateTable() {
     }
   });
   const [isDragOver, setIsDragOver] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; candidate: Candidate } | null>(null);
   const [jdOpen, setJdOpen] = useState(false);
   const [jdText, setJdText] = useState("");
   const [jdLoading, setJdLoading] = useState(false);
@@ -182,8 +203,33 @@ export function CandidateTable() {
     return Array.from(e.dataTransfer.types).includes("Files");
   }
 
+  // Safety net: a drag that ends or drops anywhere outside the section (or a
+  // browser that doesn't fire dragleave reliably) would otherwise leave the
+  // "Déposez des PDFs" overlay stuck covering the list. These window-level
+  // listeners guarantee it always clears.
+  useEffect(() => {
+    const clear = () => setIsDragOver(false);
+    window.addEventListener("dragend", clear, true);
+    window.addEventListener("drop", clear, true);
+    window.addEventListener("blur", clear);
+    document.addEventListener("mouseleave", clear);
+    return () => {
+      window.removeEventListener("dragend", clear, true);
+      window.removeEventListener("drop", clear, true);
+      window.removeEventListener("blur", clear);
+      document.removeEventListener("mouseleave", clear);
+    };
+  }, []);
+
   const columns = useMemo<ColumnDef<Candidate>[]>(
     () => [
+      {
+        id: "select",
+        header: () => <SelectAllHeader />,
+        enableSorting: false,
+        size: 36,
+        cell: ({ row }) => <SelectCell id={row.original.id} />,
+      },
       {
         id: "name",
         header: "Nom",
@@ -268,29 +314,7 @@ export function CandidateTable() {
         header: "Étiquettes",
         enableSorting: false,
         accessorFn: (c) => c.tags.map((t) => t.name).join(", "),
-        cell: ({ row }) => {
-          const tags = row.original.tags;
-          if (tags.length === 0) return null;
-          const visible = tags.slice(0, 2);
-          const extra = tags.length - 2;
-          return (
-            <div className="flex items-center gap-0.5 flex-wrap">
-              {visible.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={(e) => { e.stopPropagation(); toggleTagFilter(t.id); void fetchCandidates(); }}
-                  title="Filtrer par cette étiquette"
-                  className="rounded-full px-1.5 py-0.5 text-xs font-medium cursor-pointer hover:opacity-70 transition-opacity"
-                  style={{ backgroundColor: t.colour + "22", color: t.colour }}
-                >
-                  {t.name}
-                </button>
-              ))}
-              {extra > 0 && <span className="text-xs text-zinc-400">+{extra}</span>}
-            </div>
-          );
-        },
+        cell: ({ row }) => <TagCell candidate={row.original} />,
       },
       {
         id: "actions",
@@ -325,7 +349,7 @@ export function CandidateTable() {
 
   const visibleColumns = columns.filter((col) => {
     const id = col.id as string;
-    if (id === "name" || id === "actions") return true;
+    if (id === "select" || id === "name" || id === "actions") return true;
     return colVisible[id] !== false;
   });
 
@@ -365,8 +389,18 @@ export function CandidateTable() {
       className="relative flex h-full min-h-0 flex-col"
       onDragEnter={(e) => { if (dragHasFiles(e)) { e.preventDefault(); setIsDragOver(true); } }}
       onDragOver={(e) => { if (dragHasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
-      onDragLeave={(e) => { if (e.currentTarget === e.target) setIsDragOver(false); }}
-      onDrop={(e) => { if (!dragHasFiles(e)) return; e.preventDefault(); setIsDragOver(false); void upload(e.dataTransfer.files); }}
+      onDragLeave={(e) => {
+        // relatedTarget === null means the pointer left the window entirely;
+        // also clear when leaving the section itself. (The old check only
+        // handled the latter, so the overlay got stuck.)
+        if (e.relatedTarget === null || e.currentTarget === e.target) setIsDragOver(false);
+      }}
+      onDrop={(e) => {
+        setIsDragOver(false); // always clear, even for non-file drops
+        if (!dragHasFiles(e)) return;
+        e.preventDefault();
+        void upload(e.dataTransfer.files);
+      }}
     >
       {/* Toolbar */}
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line/60 px-3">
@@ -470,6 +504,13 @@ export function CandidateTable() {
         </div>
       )}
 
+      {trashView && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-line bg-amber-50 px-4 py-2 text-sm text-amber-800">
+          <Trash2 className="h-4 w-4 shrink-0" />
+          Récemment supprimés — restaurez les candidats ou supprimez-les définitivement. La suppression depuis la liste est réversible.
+        </div>
+      )}
+
       <div className="min-h-0 overflow-auto">
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 bg-white/80 backdrop-blur-sm text-left text-xs uppercase tracking-wide text-zinc-400">
@@ -514,12 +555,20 @@ export function CandidateTable() {
                     else selectCandidate(id);
                   }}
                   onDoubleClick={() => { selectCandidate(id); openProfile(); }}
-                  className={`group cursor-pointer border-b border-line/40 transition-colors ${
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!selSet.has(id)) selectCandidate(id);
+                    setCtxMenu({ x: e.clientX, y: e.clientY, candidate: row.original });
+                  }}
+                  className={`group cursor-pointer border-b border-line/40 border-l-4 transition-colors ${
                     isSelected
                       ? isActive
-                        ? "bg-brand-100/80"
-                        : "bg-brand-50/80"
-                      : "hover:bg-black/[0.025]"
+                        ? "bg-brand-200/90 border-l-brand-600 ring-1 ring-inset ring-brand-300"
+                        : "bg-brand-100 border-l-brand-500"
+                      : isActive
+                        ? "bg-brand-50 border-l-brand-400"
+                        : "border-l-transparent hover:bg-black/[0.04]"
                   }`}
                 >
                   {row.getVisibleCells().map((cell) => (
@@ -574,6 +623,17 @@ export function CandidateTable() {
           </div>
         )}
       </div>
+
+      <BulkBar />
+
+      {ctxMenu && (
+        <RowContextMenu
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          candidate={ctxMenu.candidate}
+          onClose={() => setCtxMenu(null)}
+        />
+      )}
 
       <Dialog.Root open={jdOpen} onOpenChange={(v) => { setJdOpen(v); if (!v) setJdText(""); }}>
         <Dialog.Portal>
@@ -726,5 +786,557 @@ function RowMenu({
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+function TagManager({ candidateIds }: { candidateIds: string[] }) {
+  const allTags = useCandidateStore((s) => s.allTags);
+  const candidates = useCandidateStore((s) => s.candidates);
+  const addTag = useCandidateStore((s) => s.addTag);
+  const removeTag = useCandidateStore((s) => s.removeTag);
+  const createTag = useCandidateStore((s) => s.createTag);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const byId = useMemo(() => new Map(candidates.map((c) => [c.id, c])), [candidates]);
+  const targets = candidateIds
+    .map((id) => byId.get(id))
+    .filter((c): c is Candidate => Boolean(c));
+
+  async function toggle(tagId: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const allHave =
+        targets.length > 0 && targets.every((c) => c.tags.some((t) => t.id === tagId));
+      for (const c of targets) {
+        const has = c.tags.some((t) => t.id === tagId);
+        if (allHave && has) await removeTag(c.id, tagId);
+        else if (!allHave && !has) await addTag(c.id, tagId);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function create() {
+    const n = name.trim();
+    if (!n || busy) return;
+    setBusy(true);
+    try {
+      const colour = TAG_PALETTE[allTags.length % TAG_PALETTE.length];
+      const tag = await createTag(n, colour);
+      for (const id of candidateIds) await addTag(id, tag.id);
+      setName("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col">
+      <p className="px-2 pb-1 pt-0.5 text-[11px] font-medium uppercase tracking-wide text-zinc-400">
+        Étiquettes{candidateIds.length > 1 ? ` · ${candidateIds.length} sélectionnés` : ""}
+      </p>
+      <div className="max-h-52 overflow-auto">
+        {allTags.length === 0 && (
+          <p className="px-2 py-2 text-xs text-zinc-400">Aucune étiquette — créez-en une ci-dessous.</p>
+        )}
+        {allTags.map((t) => {
+          const cnt = targets.filter((c) => c.tags.some((x) => x.id === t.id)).length;
+          const all = targets.length > 0 && cnt === targets.length;
+          const some = cnt > 0 && !all;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              disabled={busy}
+              onClick={() => void toggle(t.id)}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-zinc-50 disabled:opacity-50"
+            >
+              <span
+                className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${
+                  all
+                    ? "border-brand-600 bg-brand-600 text-white"
+                    : some
+                      ? "border-brand-400 bg-brand-100"
+                      : "border-zinc-300"
+                }`}
+              >
+                {all && <Check className="h-3 w-3" />}
+                {some && <span className="h-1.5 w-1.5 rounded-sm bg-brand-600" />}
+              </span>
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: t.colour }} />
+              <span className="truncate">{t.name}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-1 flex items-center gap-1 border-t border-line/60 px-1 pt-2">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void create();
+            }
+          }}
+          placeholder="Nouvelle étiquette…"
+          className="h-7 w-full rounded-lg border border-line/60 bg-white px-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+        />
+        <button
+          type="button"
+          onClick={() => void create()}
+          disabled={!name.trim() || busy}
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand-700 text-white hover:bg-brand-800 disabled:opacity-40"
+          aria-label="Créer l'étiquette"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function TagPopover({
+  candidateIds,
+  align = "start",
+  children,
+}: {
+  candidateIds: string[];
+  align?: "start" | "center" | "end";
+  children: ReactElement;
+}) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>{children}</Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align={align}
+          sideOffset={6}
+          onClick={(e) => e.stopPropagation()}
+          className="z-50 w-60 rounded-2xl border border-line/60 bg-white/95 backdrop-blur-xl p-2 shadow-float"
+        >
+          <TagManager candidateIds={candidateIds} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+function TagCell({ candidate }: { candidate: Candidate }) {
+  const toggleTagFilter = useCandidateStore((s) => s.toggleTagFilter);
+  const fetchCandidates = useCandidateStore((s) => s.fetchCandidates);
+  const tags = candidate.tags;
+  const visible = tags.slice(0, 2);
+  const extra = tags.length - 2;
+  return (
+    <div className="flex items-center gap-0.5 flex-wrap">
+      {visible.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleTagFilter(t.id);
+            void fetchCandidates();
+          }}
+          title="Filtrer par cette étiquette"
+          className="rounded-full px-1.5 py-0.5 text-xs font-medium hover:opacity-70 transition-opacity"
+          style={{ backgroundColor: t.colour + "22", color: t.colour }}
+        >
+          {t.name}
+        </button>
+      ))}
+      {extra > 0 && <span className="text-xs text-zinc-400">+{extra}</span>}
+      <TagPopover candidateIds={[candidate.id]}>
+        <button
+          type="button"
+          onClick={(e) => e.stopPropagation()}
+          title="Gérer les étiquettes"
+          className="grid h-5 w-5 place-items-center rounded-full border border-dashed border-zinc-300 text-zinc-400 hover:border-brand-500 hover:text-brand-600 transition-colors"
+        >
+          <Plus className="h-3 w-3" />
+        </button>
+      </TagPopover>
+    </div>
+  );
+}
+
+function SelectCell({ id }: { id: string }) {
+  const selectedIds = useCandidateStore((s) => s.selectedIds);
+  const toggleInSelection = useCandidateStore((s) => s.toggleInSelection);
+  const checked = selectedIds.includes(id);
+  return (
+    <input
+      type="checkbox"
+      checked={checked}
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onChange={() => toggleInSelection(id)}
+      aria-label="Sélectionner ce candidat"
+      className="h-4 w-4 cursor-pointer accent-brand-700 align-middle"
+    />
+  );
+}
+
+function SelectAllHeader() {
+  const candidates = useCandidateStore((s) => s.candidates);
+  const selectedIds = useCandidateStore((s) => s.selectedIds);
+  const selectAll = useCandidateStore((s) => s.selectAll);
+  const clearSelection = useCandidateStore((s) => s.clearSelection);
+  const ref = useRef<HTMLInputElement>(null);
+
+  const ids = candidates.map((c) => c.id);
+  const selSet = new Set(selectedIds);
+  const selectedCount = ids.filter((i) => selSet.has(i)).length;
+  const allChecked = ids.length > 0 && selectedCount === ids.length;
+  const some = selectedCount > 0 && !allChecked;
+
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = some;
+  }, [some]);
+
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={allChecked}
+      onClick={(e) => e.stopPropagation()}
+      onChange={() => (allChecked || some ? clearSelection() : selectAll(ids))}
+      aria-label="Tout sélectionner"
+      title="Tout sélectionner"
+      className="h-4 w-4 cursor-pointer accent-brand-700 align-middle"
+    />
+  );
+}
+
+function RowContextMenu({
+  x,
+  y,
+  candidate,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  candidate: Candidate;
+  onClose: () => void;
+}) {
+  const selectCandidate = useCandidateStore((s) => s.selectCandidate);
+  const openProfile = useCandidateStore((s) => s.openProfile);
+  const patchCandidate = useCandidateStore((s) => s.patchCandidate);
+  const deleteCandidate = useCandidateStore((s) => s.deleteCandidate);
+  const restoreCandidate = useCandidateStore((s) => s.restoreCandidate);
+  const purgeCandidate = useCandidateStore((s) => s.purgeCandidate);
+  const trashView = useCandidateStore((s) => s.trashView);
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ x, y });
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const { offsetWidth: w, offsetHeight: h } = el;
+    setPos({
+      x: Math.min(x, window.innerWidth - w - 8),
+      y: Math.min(y, window.innerHeight - h - 8),
+    });
+  }, [x, y]);
+
+  useEffect(() => {
+    function onDown(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onClose);
+    window.addEventListener("scroll", onClose, true);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onClose);
+      window.removeEventListener("scroll", onClose, true);
+    };
+  }, [onClose]);
+
+  const run = (fn: () => void) => () => {
+    fn();
+    onClose();
+  };
+
+  const itemCls =
+    "flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 focus:outline-none text-left";
+
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      style={{ left: pos.x, top: pos.y }}
+      onContextMenu={(e) => e.preventDefault()}
+      className="fixed z-50 w-52 rounded-2xl border border-line/60 bg-white/95 backdrop-blur-xl py-1.5 shadow-float"
+    >
+      <button
+        type="button"
+        className={itemCls}
+        onClick={run(() => {
+          selectCandidate(candidate.id);
+          openProfile();
+        })}
+      >
+        <UserRound className="h-3.5 w-3.5 text-zinc-400" />
+        Voir le profil
+      </button>
+      {candidate.duplicate_of && (
+        <button
+          type="button"
+          className={itemCls}
+          onClick={run(() => {
+            selectCandidate(candidate.duplicate_of as string);
+            openProfile();
+          })}
+        >
+          <CopyCheck className="h-3.5 w-3.5 text-amber-600" />
+          Ouvrir l'original
+        </button>
+      )}
+      {candidate.needs_review && (
+        <button
+          type="button"
+          className={itemCls}
+          onClick={run(() => void patchCandidate(candidate.id, { needs_review: false } as Partial<Candidate>))}
+        >
+          <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
+          Marquer comme vérifié
+        </button>
+      )}
+      {candidate.email && (
+        <button
+          type="button"
+          className={itemCls}
+          onClick={run(() => void navigator.clipboard.writeText(candidate.email!))}
+        >
+          <Copy className="h-3.5 w-3.5 text-zinc-400" />
+          Copier l'e-mail
+        </button>
+      )}
+      <div className="my-1 border-t border-line" />
+      {trashView ? (
+        <>
+          <button
+            type="button"
+            className={itemCls + " text-zinc-700"}
+            onClick={run(() => void restoreCandidate(candidate.id))}
+          >
+            <ArchiveRestore className="h-3.5 w-3.5 text-emerald-600" />
+            Restaurer
+          </button>
+          <button
+            type="button"
+            className={itemCls + " text-signal-red hover:bg-red-50"}
+            onClick={run(() => {
+              if (
+                window.confirm(
+                  `Supprimer définitivement ${[candidate.first_name, candidate.last_name].filter(Boolean).join(" ") || "ce candidat"} ? Cette action est irréversible.`,
+                )
+              ) {
+                void purgeCandidate(candidate.id);
+              }
+            })}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Supprimer définitivement
+          </button>
+        </>
+      ) : (
+        <>
+          <button
+            type="button"
+            className={itemCls + " text-zinc-600"}
+            onClick={run(() => void patchCandidate(candidate.id, { status: "archived" } as Partial<Candidate>))}
+          >
+            <Archive className="h-3.5 w-3.5 text-zinc-400" />
+            Archiver
+          </button>
+          <button
+            type="button"
+            className={itemCls + " text-signal-red hover:bg-red-50"}
+            onClick={run(() => void deleteCandidate(candidate.id))}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Supprimer
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function BulkBar() {
+  const selectedIds = useCandidateStore((s) => s.selectedIds);
+  const patchCandidate = useCandidateStore((s) => s.patchCandidate);
+  const deleteCandidate = useCandidateStore((s) => s.deleteCandidate);
+  const restoreCandidate = useCandidateStore((s) => s.restoreCandidate);
+  const purgeCandidate = useCandidateStore((s) => s.purgeCandidate);
+  const trashView = useCandidateStore((s) => s.trashView);
+  const clearSelection = useCandidateStore((s) => s.clearSelection);
+  const [busy, setBusy] = useState(false);
+
+  if (selectedIds.length < 1) return null;
+  const n = selectedIds.length;
+
+  async function setStatus(status: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      for (const id of [...selectedIds]) {
+        await patchCandidate(id, { status } as Partial<Candidate>);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteAll() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      for (const id of [...selectedIds]) await deleteCandidate(id);
+    } finally {
+      setBusy(false);
+    }
+    clearSelection();
+  }
+
+  async function restoreAll() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      for (const id of [...selectedIds]) await restoreCandidate(id);
+    } finally {
+      setBusy(false);
+    }
+    clearSelection();
+  }
+
+  async function purgeAll() {
+    if (busy) return;
+    if (!window.confirm(`Supprimer définitivement ${n} candidat${n > 1 ? "s" : ""} ? Action irréversible.`)) return;
+    setBusy(true);
+    try {
+      for (const id of [...selectedIds]) await purgeCandidate(id);
+    } finally {
+      setBusy(false);
+    }
+    clearSelection();
+  }
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-4">
+      <div className="pointer-events-auto flex items-center gap-1 rounded-2xl border border-line/60 bg-white/95 backdrop-blur-xl px-2 py-1.5 shadow-float">
+        <span className="px-2 text-sm font-semibold text-brand-700 tabular-nums">
+          {n} sélectionné{n > 1 ? "s" : ""}
+        </span>
+        <span className="mx-1 h-5 w-px bg-line" />
+        {trashView ? (
+          <>
+            <button
+              type="button"
+              onClick={() => void restoreAll()}
+              disabled={busy}
+              className="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
+            >
+              <ArchiveRestore className="h-4 w-4 text-emerald-600" />
+              Restaurer
+            </button>
+            <button
+              type="button"
+              onClick={() => void purgeAll()}
+              disabled={busy}
+              className="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm text-signal-red hover:bg-red-50 disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              Supprimer définitivement
+            </button>
+          </>
+        ) : (
+          <>
+            <TagPopover candidateIds={selectedIds} align="center">
+              <button
+                type="button"
+                className="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm text-zinc-700 hover:bg-zinc-100"
+              >
+                <Tag className="h-4 w-4 text-zinc-500" />
+                Étiquettes
+              </button>
+            </TagPopover>
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <button
+                  type="button"
+                  className="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm text-zinc-700 hover:bg-zinc-100"
+                >
+                  <CheckCircle2 className="h-4 w-4 text-zinc-500" />
+                  Statut
+                </button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  align="center"
+                  sideOffset={6}
+                  className="z-50 w-44 rounded-2xl border border-line/60 bg-white/95 backdrop-blur-xl py-1.5 shadow-float"
+                >
+                  {ALL_STATUSES.map((st) => {
+                    const cfg = STATUS_CONFIG[st] ?? STATUS_CONFIG.new;
+                    return (
+                      <DropdownMenu.Item
+                        key={st}
+                        disabled={busy}
+                        onSelect={() => void setStatus(st)}
+                        className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-zinc-50 focus:outline-none"
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
+                        {cfg.label}
+                      </DropdownMenu.Item>
+                    );
+                  })}
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+            <button
+              type="button"
+              onClick={() => void setStatus("archived")}
+              disabled={busy}
+              className="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
+            >
+              <Archive className="h-4 w-4 text-zinc-500" />
+              Archiver
+            </button>
+            <button
+              type="button"
+              onClick={() => void deleteAll()}
+              disabled={busy}
+              className="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm text-signal-red hover:bg-red-50 disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              Supprimer
+            </button>
+          </>
+        )}
+        <span className="mx-1 h-5 w-px bg-line" />
+        <button
+          type="button"
+          onClick={clearSelection}
+          title="Effacer la sélection (Échap)"
+          className="grid h-7 w-7 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100"
+          aria-label="Effacer la sélection"
+        >
+          <X className="h-4 w-4" />
+        </button>
+        {busy && <Loader2 className="mx-1 h-4 w-4 animate-spin text-brand-500" />}
+      </div>
+    </div>
   );
 }
