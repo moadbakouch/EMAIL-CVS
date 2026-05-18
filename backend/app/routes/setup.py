@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -107,6 +108,40 @@ async def pull_model(body: PullRequest) -> StreamingResponse:
 # is now a flat tarball (the `ollama` binary alongside its dylibs). Download the
 # tgz and extract everything into DATA_DIR/bin so the binary finds its libs.
 _OLLAMA_DARWIN_URL = "https://github.com/ollama/ollama/releases/latest/download/ollama-darwin.tgz"
+_OLLAMA_WINDOWS_URL = "https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip"
+
+
+def _ollama_download_url() -> str:
+    return _OLLAMA_WINDOWS_URL if sys.platform == "win32" else _OLLAMA_DARWIN_URL
+
+
+def _extract_ollama_zip(archive: str, dest_dir: Path) -> None:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    with open(archive, "rb") as fh:
+        head = fh.read(4)
+    # A 404 / rate-limit / redirect page is HTML/JSON, not a zip.
+    if not head.startswith(b"PK"):
+        raise RuntimeError(
+            "Le téléchargement n'est pas une archive Ollama "
+            f"(réponse inattendue du serveur, débute par {head!r})."
+        )
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            zf.extractall(dest_dir)
+    except (zipfile.BadZipFile, OSError, EOFError) as exc:
+        raise RuntimeError(
+            "Archive Ollama illisible (téléchargement incomplet ou corrompu). "
+            f"Réessayez. [{type(exc).__name__}: {exc}]"
+        ) from exc
+    if not (dest_dir / "ollama.exe").is_file():
+        raise RuntimeError("archive did not contain an 'ollama.exe' binary")
+
+
+def _extract_ollama_archive(archive: str, dest_dir: Path) -> None:
+    if sys.platform == "win32":
+        _extract_ollama_zip(archive, dest_dir)
+    else:
+        _extract_ollama_tgz(archive, dest_dir)
 
 
 def _extract_ollama_tgz(archive: str, dest_dir: Path) -> None:
@@ -163,12 +198,13 @@ async def download_ollama() -> StreamingResponse:
             return
 
         try:
+            _suffix = ".zip" if sys.platform == "win32" else ".tgz"
             with tempfile.NamedTemporaryFile(
-                suffix=".tgz", dir=str(dest_dir), delete=False
+                suffix=_suffix, dir=str(dest_dir), delete=False
             ) as tmp:
                 tmp_path = tmp.name
                 async with httpx.AsyncClient(timeout=None, follow_redirects=True) as client:
-                    async with client.stream("GET", _OLLAMA_DARWIN_URL) as resp:
+                    async with client.stream("GET", _ollama_download_url()) as resp:
                         resp.raise_for_status()
                         total = int(resp.headers.get("content-length", 0))
                         received = 0
@@ -196,7 +232,7 @@ async def download_ollama() -> StreamingResponse:
                 )
 
             yield f"data: {json.dumps({'status': 'Extraction…'})}\n\n"
-            await asyncio.to_thread(_extract_ollama_tgz, tmp_path, dest_dir)
+            await asyncio.to_thread(_extract_ollama_archive, tmp_path, dest_dir)
             yield f"data: {json.dumps({'done': True})}\n\n"
         except Exception as exc:
             logger.exception("Ollama download/extract failed")
@@ -224,7 +260,11 @@ def _find_ollama_binary() -> Path | None:
     search_dirs = [_DATA_DIR / "bin"]
     if getattr(sys, "frozen", False):
         search_dirs.insert(0, Path(sys.executable).parent)
-    for name in ("ollama-aarch64-apple-darwin", "ollama-x86_64-apple-darwin", "ollama"):
+    if sys.platform == "win32":
+        names = ("ollama.exe",)
+    else:
+        names = ("ollama-aarch64-apple-darwin", "ollama-x86_64-apple-darwin", "ollama")
+    for name in names:
         for d in search_dirs:
             p = d / name
             if p.is_file():
@@ -239,11 +279,15 @@ def _spawn_ollama(binary: Path) -> None:
     env = dict(os.environ)
     env["OLLAMA_HOST"] = _OLLAMA_HOST
     env["OLLAMA_MODELS"] = str(models_dir)
+    _popen_kwargs = {}
+    if sys.platform == "win32":
+        _popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     _ollama_proc = subprocess.Popen(
         [str(binary), "serve"],
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        **_popen_kwargs,
     )
     _ollama_proc.wait()
 

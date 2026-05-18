@@ -30,6 +30,7 @@ class GmailResumeFetcher:
             return []
 
         try:
+            from google.auth.exceptions import RefreshError  # type: ignore[import-untyped]
             from google.auth.transport.requests import Request  # type: ignore[import-untyped]
             from google.oauth2.credentials import Credentials  # type: ignore[import-untyped]
             from googleapiclient.discovery import build  # type: ignore[import-untyped]
@@ -55,7 +56,15 @@ class GmailResumeFetcher:
         )
 
         if creds.expired and creds.refresh_token:
-            creds.refresh(Request())
+            try:
+                creds.refresh(Request())
+            except RefreshError:
+                logger.warning(
+                    "Gmail token expired or revoked — clearing credentials; "
+                    "the user must reconnect their Gmail account."
+                )
+                user_settings.clear_gmail_credentials()
+                return []
             expiry_str = creds.expiry.isoformat() if creds.expiry else ""
             user_settings.save_gmail_credentials(
                 access_token=creds.token or "",
@@ -119,6 +128,9 @@ class GmailResumeFetcher:
 
 
 def _get_google_config() -> dict[str, str] | None:
+    creds = user_settings.get_google_oauth()
+    if creds:
+        return creds
     from app.config import get_settings
     s = get_settings()
     if s.google_client_id and s.google_client_secret:

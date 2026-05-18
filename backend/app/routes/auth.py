@@ -24,17 +24,27 @@ _pending_states: dict[str, bool] = {}
 
 
 def _build_flow() -> Flow:
-    settings = get_settings()
-    if not settings.google_client_id or not settings.google_client_secret:
+    creds = user_settings.get_google_oauth()
+    if creds:
+        client_id: str | None = creds["client_id"]
+        client_secret: str | None = creds["client_secret"]
+    else:
+        settings = get_settings()
+        client_id = settings.google_client_id
+        client_secret = settings.google_client_secret
+    if not client_id or not client_secret:
         raise HTTPException(
             status_code=503,
-            detail="GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not configured in .env",
+            detail=(
+                "Identifiants Google OAuth absents. Renseignez l'ID client et "
+                "le secret dans Paramètres → Source d'e-mails."
+            ),
         )
     return Flow.from_client_config(
         {
             "installed": {
-                "client_id": settings.google_client_id,
-                "client_secret": settings.google_client_secret,
+                "client_id": client_id,
+                "client_secret": client_secret,
                 "redirect_uris": [REDIRECT_URI],
                 "auth_uri": "https://accounts.google.com/o/oauth2/auth",
                 "token_uri": "https://oauth2.googleapis.com/token",

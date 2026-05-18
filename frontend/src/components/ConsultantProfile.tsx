@@ -4,16 +4,18 @@ import {
   ArrowLeft,
   Briefcase,
   GitCompareArrows,
+  Loader2,
   Mail,
   MapPin,
   Phone,
   Sparkles,
+  Wand2,
   X,
 } from "lucide-react";
-import { documentUrl } from "../lib/api";
+import { documentUrl, synthesizeCandidate } from "../lib/api";
 import { useCandidateStore } from "../stores/useCandidateStore";
 import { formatExperience, type Candidate } from "../lib/types";
-import { buildSummary, fullName, hasDisplayName } from "../lib/utils";
+import { fullName, hasDisplayName } from "../lib/utils";
 import { Missing } from "./Missing";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
@@ -95,8 +97,6 @@ export function ConsultantProfile() {
     );
   }
 
-  const summary = buildSummary(candidate);
-
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Header bar */}
@@ -163,7 +163,6 @@ export function ConsultantProfile() {
           {tab === "overview" ? (
             <OverviewPane
               candidate={candidate}
-              summary={summary}
               highlightTerm={highlightTerm}
               onHighlight={setHighlightTerm}
             />
@@ -215,26 +214,127 @@ export function ConsultantProfile() {
   );
 }
 
+function AIField({
+  candidate,
+  field,
+  label,
+  rows,
+  placeholder,
+}: {
+  candidate: Candidate;
+  field: "diploma" | "positioning" | "profile_summary" | "key_competencies";
+  label: string;
+  rows: number;
+  placeholder: string;
+}) {
+  const patchCandidate = useCandidateStore((s) => s.patchCandidate);
+  const replaceCandidate = useCandidateStore((s) => s.replaceCandidate);
+  const [value, setValue] = useState(candidate[field] ?? "");
+  const [busy, setBusy] = useState(false);
+
+  // Re-sync when the candidate or its server value changes (e.g. after a
+  // regenerate or switching candidates).
+  useEffect(() => {
+    setValue(candidate[field] ?? "");
+  }, [candidate.id, candidate[field], field]);
+
+  const save = () => {
+    const next = value.trim() || null;
+    if (next !== (candidate[field] ?? null)) {
+      void patchCandidate(candidate.id, { [field]: next } as Partial<Candidate>);
+    }
+  };
+
+  const regenerate = async () => {
+    setBusy(true);
+    try {
+      const updated = await synthesizeCandidate(candidate.id, field);
+      replaceCandidate(updated);
+      setValue(updated[field] ?? "");
+    } catch {
+      // Surfaced by the global error handling; keep the current text.
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="border border-brand-100 bg-brand-50/40 p-4">
+      <div className="mb-2 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-700">
+          <Sparkles className="h-3.5 w-3.5" />
+          {label}
+        </div>
+        <button
+          type="button"
+          onClick={() => void regenerate()}
+          disabled={busy}
+          title="Régénérer ce champ avec l'IA"
+          className="flex items-center gap-1.5 rounded-lg border border-brand-200 px-2 py-1 text-[11px] font-medium text-brand-700 hover:bg-brand-100 disabled:opacity-50 transition-colors"
+        >
+          {busy ? (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          ) : (
+            <Wand2 className="h-3 w-3" />
+          )}
+          {busy ? "Génération…" : "Régénérer (IA)"}
+        </button>
+      </div>
+      <textarea
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={save}
+        rows={rows}
+        placeholder={placeholder}
+        className="selectable w-full resize-y rounded-lg border border-line/60 bg-white/80 px-3 py-2 text-sm leading-relaxed text-zinc-800 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/25"
+      />
+    </div>
+  );
+}
+
 function OverviewPane({
   candidate,
-  summary,
   highlightTerm,
   onHighlight,
 }: {
   candidate: Candidate;
-  summary: string;
   highlightTerm: string | null;
   onHighlight: (term: string | null) => void;
 }) {
   return (
     <div className="space-y-6 p-6">
-      {/* AI Summary */}
-      <div className="border border-brand-100 bg-brand-50/50 p-4">
-        <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-700">
-          <Sparkles className="h-3.5 w-3.5" />
-          Résumé IA
+      {/* AI export fields (KL-teams template) — editable, per-field regen */}
+      <div className="space-y-3">
+        <AIField
+          candidate={candidate}
+          field="profile_summary"
+          label="Description détaillée du profil"
+          rows={5}
+          placeholder="Synthèse IA du profil — générée à l'ingestion, modifiable ici."
+        />
+        <AIField
+          candidate={candidate}
+          field="positioning"
+          label="Recommandation KL-teams (positionnement)"
+          rows={3}
+          placeholder="Positionnement principal : …&#10;Positionnement secondaire : …"
+        />
+        <div className="grid grid-cols-1 gap-3">
+          <AIField
+            candidate={candidate}
+            field="diploma"
+            label="Diplôme"
+            rows={1}
+            placeholder="Ex : Bac + 5 (double diplôme)"
+          />
         </div>
-        <p className="text-sm leading-relaxed text-zinc-800">{summary}</p>
+        <AIField
+          candidate={candidate}
+          field="key_competencies"
+          label="Compétences clés"
+          rows={6}
+          placeholder="Domaine : élément, élément&#10;Domaine : élément, élément"
+        />
       </div>
 
       {/* Contact strip */}

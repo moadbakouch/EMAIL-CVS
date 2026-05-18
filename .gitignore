@@ -11,6 +11,8 @@ backend/local_data/rejected_pdfs/*
 !backend/local_data/rejected_pdfs/.gitkeep
 backend/bundled_models/
 backend/bundled_bin/
+backend/bundled_tessdata/
+frontend/src-tauri/resources/ollama_models/
 backend/build/
 backend/dist/
 backend/local_data/models/
@@ -23,3 +25,10 @@ tobeadded/
 training/
 BUILD.md
 frontend_report.md
+
+# Scratch planning / spec / report docs and one-off scripts (not part of the app or build)
+Coding_Agent_Detailed_Master_Plan.md
+FRONTEND_REDESIGN_SPEC.md
+FRONTEND_REDESIGN_SUMMARY.md
+ai_consulting_staffing_intelligence_brainstorm.md
+generate_training_cvs.py

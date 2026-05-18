@@ -6,7 +6,7 @@ import requests
 
 from app.config import get_settings
 from app.models.api import CandidateExtract
-from app.utils.text import parse_json_object
+from app.utils.text import parse_json_object, trim_to_words
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -197,3 +197,154 @@ def check_ollama() -> tuple[bool, str | None]:
     except requests.RequestException as exc:
         logger.debug("Ollama health check failed: %s", exc)
         return False, f"Ollama is not reachable at {settings.ollama_url}."
+
+
+# ---------------------------------------------------------------------------
+# Profile synthesis — a second LLM pass producing the AI fields used by the
+# KL-teams export template (Diplôme, Recommandation/positionnement,
+# Description détaillée, compétences clés). Output is ALWAYS in French.
+# ---------------------------------------------------------------------------
+
+SYNTHESIS_FIELDS = ("diploma", "positioning", "profile_summary", "key_competencies")
+
+
+def build_synthesis_prompt(
+    resume_text: str,
+    *,
+    full_name: str | None,
+    years_of_experience: float | None,
+    seniority: str | None,
+) -> str:
+    yrs = (
+        f"{round(years_of_experience)} ans"
+        if years_of_experience is not None
+        else "inconnu"
+    )
+    return f"""Tu es analyste RH chez KL-teams. À partir du CV ci-dessous, produis une synthèse de positionnement. RÉPONDS TOUJOURS EN FRANÇAIS, quelle que soit la langue du CV. N'invente aucun fait.
+
+Contexte déjà extrait — nom: {full_name or "inconnu"} ; années d'expérience professionnelle: {yrs} ; séniorité: {seniority or "inconnue"}.
+
+CV:
+---
+{resume_text}
+---
+
+Retourne UN objet JSON avec EXACTEMENT ces clés (toujours les quatre) :
+
+- diploma: le diplôme le PLUS ÉLEVÉ, converti en niveau "Bac + N" selon : Licence/Bachelor = "Bac + 3" ; Maîtrise = "Bac + 4" ; Master / diplôme d'ingénieur / grande école = "Bac + 5" ; Mastère spécialisé / MBA post-master = "Bac + 6" ; Doctorat/PhD = "Bac + 8". S'il y a DEUX diplômes distincts du même niveau le plus élevé, ajoute " (double diplôme)" (ex: "Bac + 5 (double diplôme)"). Le diplôme est le NIVEAU D'ÉTUDES, à ne pas confondre avec l'expérience. Si le CV ne mentionne aucun diplôme, mets null.
+
+- positioning: une recommandation de positionnement en EXACTEMENT deux lignes, séparées par un saut de ligne \\n :
+"Positionnement principal : <rôles / domaines cibles, séparés par /> "
+"Positionnement secondaire : <rôles / domaines, ou \\"Néant\\" s'il n'y en a pas>"
+Phrases courtes orientées mission (ex: "Chef de Projet Data & BI / Delivery Manager BI"). Base-toi sur l'ensemble du CV.
+
+- profile_summary: UN seul paragraphe en français (60 à 90 mots), à la 3e personne, style cabinet de conseil, commençant par la séniorité et les années (ex: "Consultant senior avec 15 ans d'expérience en …"), puis les forces du profil ("Profil très …"). Pas de listes, pas de markdown.
+
+- key_competencies: les compétences clés regroupées en 5 à 8 DOMAINES thématiques français. UNE ligne par domaine, séparées par \\n, au format exact "Domaine : élément, élément, élément" (ex: "BI & Reporting : Power BI, DAX, KPI"). Déduis les domaines de l'ensemble du CV.
+
+Mets null pour toute clé que le CV ne permet pas de déterminer (sauf "Positionnement secondaire" qui prend "Néant"). Réponds UNIQUEMENT par l'objet JSON, sans prose ni balises markdown.""".strip()
+
+
+def _synthesis_schema() -> dict:
+    ns = {"type": ["string", "null"]}
+    return {
+        "type": "object",
+        "properties": {
+            "diploma": ns,
+            "positioning": ns,
+            "profile_summary": ns,
+            "key_competencies": ns,
+        },
+        "required": list(SYNTHESIS_FIELDS),
+    }
+
+
+def _normalize_positioning(value: str | None) -> str | None:
+    """Force the exact two-line template shape regardless of model
+    compliance:
+
+        Positionnement principal : <...>
+        Positionnement secondaire : <...>
+
+    Small/weak local models often drop the labels or merge the lines, but
+    this is the column the export must match exactly.
+    """
+    if not value:
+        return None
+    import re
+
+    text = value.replace("\r", "").strip()
+    # Pull out whatever follows each label if the model used them.
+    pri = re.search(
+        r"positionnement\s*principal\s*[:\-]\s*(.+?)(?=\n|positionnement\s*secondaire|$)",
+        text,
+        re.IGNORECASE | re.DOTALL,
+    )
+    sec = re.search(
+        r"positionnement\s*secondaire\s*[:\-]\s*(.+)$",
+        text,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if pri:
+        principal = pri.group(1).strip(" \n/-")
+        secondaire = sec.group(1).strip(" \n/-") if sec else "Néant"
+    else:
+        # No labels — treat the first line as principal, the rest as
+        # secondaire (joined), so the shape is still correct.
+        lines = [ln.strip(" \n/-") for ln in text.split("\n") if ln.strip(" \n/-")]
+        if not lines:
+            return None
+        principal = lines[0]
+        secondaire = " / ".join(lines[1:]) if len(lines) > 1 else "Néant"
+    secondaire = secondaire or "Néant"
+    return f"Positionnement principal : {principal}\nPositionnement secondaire : {secondaire}"
+
+
+def synthesize_profile(
+    resume_text: str,
+    *,
+    full_name: str | None = None,
+    years_of_experience: float | None = None,
+    seniority: str | None = None,
+) -> dict[str, str | None]:
+    """Second LLM pass → the 4 AI fields for the export template.
+
+    Returns a dict with keys ``SYNTHESIS_FIELDS``; any value may be None.
+    Raises on transport/parse errors so callers can decide whether to retry
+    or persist NULLs (ingestion treats failure as non-fatal).
+    """
+    settings = get_settings()
+    # Cap the prompt: synthesis only needs the gist, and a 7B model doing
+    # JSON-constrained generation on a 3000-word CV is minutes per call.
+    # ~1200 words keeps quality while making this fast enough for a backfill.
+    resume_text = trim_to_words(resume_text, max_words=1200)
+    response = requests.post(
+        f"{settings.ollama_url.rstrip('/')}/api/generate",
+        json={
+            "model": _effective_ollama_model(),
+            "prompt": build_synthesis_prompt(
+                resume_text,
+                full_name=full_name,
+                years_of_experience=years_of_experience,
+                seniority=seniority,
+            ),
+            "format": _synthesis_schema(),
+            "stream": False,
+            "options": {"temperature": 0.2},
+        },
+        timeout=180,
+    )
+    response.raise_for_status()
+    raw = response.json().get("response", "")
+    parsed = parse_json_object(raw)
+    out: dict[str, str | None] = {}
+    for key in SYNTHESIS_FIELDS:
+        val = parsed.get(key)
+        if isinstance(val, str):
+            val = val.strip() or None
+        elif val is not None:
+            val = str(val)
+        if key == "positioning":
+            val = _normalize_positioning(val)
+        out[key] = val
+    return out

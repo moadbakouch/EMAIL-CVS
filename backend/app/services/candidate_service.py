@@ -19,7 +19,7 @@ from app.models.api import (
     _normalize_phone as _canonical_phone,
 )
 from app.models.schema import Candidate, CandidateNote, Collection, Skill, Tag, WorkHistory
-from app.services.llm_service import extract_candidate
+from app.services.llm_service import extract_candidate, synthesize_profile
 from app.services.pdf_service import (
     RejectedDocument,
     classify_pdf,
@@ -183,7 +183,43 @@ def create_candidate_from_extract(
     db.commit()
     db.refresh(candidate)
     upsert_candidate_vector(candidate, resume_text=resume_text)
+    if resume_text:
+        apply_profile_synthesis(db, candidate, resume_text)
     return candidate
+
+
+def apply_profile_synthesis(
+    db: Session, candidate: Candidate, resume_text: str
+) -> bool:
+    """Run the 2nd LLM pass and store the 4 export-template fields.
+
+    Non-fatal: a synthesis/transport failure must not break ingestion or the
+    request — it just leaves the fields as-is (NULL) for a later retry via the
+    backfill/regenerate endpoints. Returns True if fields were updated.
+    """
+    full_name = " ".join(
+        p for p in (candidate.first_name, candidate.last_name) if p
+    ) or None
+    try:
+        fields = synthesize_profile(
+            resume_text,
+            full_name=full_name,
+            years_of_experience=candidate.years_of_experience,
+            seniority=candidate.seniority_level,
+        )
+    except Exception:
+        logger.exception(
+            "Profile synthesis failed for candidate %s — leaving fields unset",
+            candidate.id,
+        )
+        return False
+    candidate.diploma = fields.get("diploma")
+    candidate.positioning = fields.get("positioning")
+    candidate.profile_summary = fields.get("profile_summary")
+    candidate.key_competencies = fields.get("key_competencies")
+    db.commit()
+    db.refresh(candidate)
+    return True
 
 
 _SENIORITY_FR = {
@@ -529,7 +565,11 @@ def patch_candidate(db: Session, candidate_id: str, data: dict) -> Candidate | N
     candidate = db.scalar(candidate_query().where(Candidate.id == candidate_id))
     if not candidate:
         return None
-    allowed = {"first_name", "last_name", "location", "years_of_experience", "seniority_level", "status", "needs_review"}
+    allowed = {
+        "first_name", "last_name", "location", "years_of_experience",
+        "seniority_level", "status", "needs_review",
+        "diploma", "positioning", "profile_summary", "key_competencies",
+    }
     for key, value in data.items():
         if key in allowed:
             setattr(candidate, key, value)

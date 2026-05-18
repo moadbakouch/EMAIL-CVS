@@ -10,13 +10,18 @@ BINARIES_DIR="${FRONTEND_DIR}/src-tauri/binaries"
 VENV="${REPO_ROOT}/venv"
 PYTHON="${VENV}/bin/python"
 
-echo "==> 0/6  Generate app icons"
+echo "==> 0/7  Generate app icons"
 bash "${REPO_ROOT}/scripts/generate_icons.sh"
 
-echo "==> 1/6  Install Python build deps"
-"${PYTHON}" -m pip install --quiet pyinstaller "sentence-transformers[onnx]>=3.0"
+echo "==> 1/7  Install Python build deps"
+"${PYTHON}" -m pip install --quiet pyinstaller "sentence-transformers[onnx]>=3.0" openpyxl
 
-echo "==> 2/6  Bundle Ollama (binary + dylibs)"
+echo "==> 2/7  Bundle Ollama (binary + dylibs)"
+if [ "${NO_OLLAMA:-0}" = "1" ]; then
+  echo "     NO_OLLAMA=1 — skipping bundled Ollama (user installs it via the"
+  echo "     in-app setup screen). backend.spec also skips bundled_bin."
+  export AICV_NO_OLLAMA=1
+else
 # The modern ollama-darwin.tgz is a FLAT archive: the `ollama` binary plus a
 # lib/ folder of dylibs the binary needs at runtime. We must extract the WHOLE
 # archive and keep the binary named `ollama` next to its lib/ siblings —
@@ -50,8 +55,9 @@ if [ "${FORCE_OLLAMA:-0}" = "1" ] || [ ! -f "${BUNDLED_BIN}/ollama" ] || [ "${OL
   chmod +x "${BUNDLED_BIN}/ollama"
 fi
 echo "     Ollama bundled with $(find "${BUNDLED_BIN}" -name '*.dylib' | wc -l | tr -d ' ') dylib(s)"
+fi
 
-echo "==> 3/6  Pre-download ONNX embedding model"
+echo "==> 3/7  Pre-download ONNX embedding model"
 BUNDLED_MODELS="${BACKEND_DIR}/bundled_models"
 mkdir -p "${BUNDLED_MODELS}"
 # Fetch the model as a FLAT, symlink-free directory. The HF hub cache uses
@@ -107,7 +113,7 @@ PYEOF
 date -u +%Y%m%dT%H%M%SZ > "${BUNDLED_MODELS}/.bundle_version"
 echo "     Stamped bundle_version=$(cat "${BUNDLED_MODELS}/.bundle_version")"
 
-echo "==> 4/6  Build backend binary with PyInstaller"
+echo "==> 4/7  Build backend binary with PyInstaller"
 cd "${BACKEND_DIR}"
 "${PYTHON}" -m PyInstaller backend.spec --distpath dist --workpath build --clean --noconfirm
 BUILT_BINARY="${BACKEND_DIR}/dist/backend"
@@ -117,7 +123,7 @@ if [ ! -f "${BUILT_BINARY}" ]; then
   exit 1
 fi
 
-echo "==> 5/6  Copy backend binary → Tauri binaries dir"
+echo "==> 5/7  Copy backend binary → Tauri binaries dir"
 mkdir -p "${BINARIES_DIR}"
 TARGET_ARCH="$(rustc -vV 2>/dev/null | awk '/host:/{print $2}' || echo "aarch64-apple-darwin")"
 BACKEND_DEST="${BINARIES_DIR}/backend-${TARGET_ARCH}"
@@ -125,7 +131,78 @@ cp "${BUILT_BINARY}" "${BACKEND_DEST}"
 chmod +x "${BACKEND_DEST}"
 echo "     Wrote: ${BACKEND_DEST}"
 
-echo "==> 6/6  Build Tauri app"
+echo "==> 6/7  Bundle LLM model (offline use on other Macs)"
+RES_MODELS="${FRONTEND_DIR}/src-tauri/resources/ollama_models"
+if [ "${NO_OLLAMA:-0}" = "1" ]; then
+  # Lean variant: ship NO model. tauri.conf still references
+  # resources/ollama_models, so leave a tiny placeholder dir (a .keep) so the
+  # bundle resolves and nothing multi-GB is shipped. run.py finds no
+  # manifests/ there and skips the copy; the user pulls the model via the
+  # in-app setup screen exactly as on the dev machine.
+  rm -rf "${RES_MODELS}"
+  mkdir -p "${RES_MODELS}"
+  : > "${RES_MODELS}/.keep"
+  echo "     NO_OLLAMA=1 — model not bundled (placeholder only)"
+else
+# Ship the Ollama model the app uses so a fresh Mac with no internet/Ollama
+# still extracts CVs + fills the AI fields. Staged in Ollama's own on-disk
+# layout (manifests/ + blobs/) under src-tauri/resources so Tauri bundles it
+# as an app resource; run.py copies it into DATA_DIR/ollama_models on first
+# launch. Cache-aware: a complete prior stage is reused (multi-GB copy).
+BUNDLE_MODEL="${BUNDLE_MODEL:-qwen2.5-coder:7b}"
+OLLAMA_STORE="${OLLAMA_STORE:-${HOME}/.ollama/models}"
+"${PYTHON}" - "${BUNDLE_MODEL}" "${OLLAMA_STORE}" "${RES_MODELS}" <<'PYEOF'
+import json, shutil, sys
+from pathlib import Path
+
+ref, store, dest = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+repo, _, tag = ref.partition(":")
+tag = tag or "latest"
+man_rel = Path("manifests/registry.ollama.ai/library") / repo / tag
+src_manifest = store / man_rel
+if not src_manifest.is_file():
+    print(f"ERROR: model {ref} not found at {src_manifest}")
+    print("Install it first:  ollama pull " + ref)
+    sys.exit(1)
+
+manifest = json.loads(src_manifest.read_text())
+digests = [manifest["config"]["digest"]] + [l["digest"] for l in manifest["layers"]]
+blob_names = ["sha256-" + d.split(":", 1)[1] for d in digests]
+
+dst_manifest = dest / man_rel
+dst_blobs = dest / "blobs"
+dst_blobs.mkdir(parents=True, exist_ok=True)
+dst_manifest.parent.mkdir(parents=True, exist_ok=True)
+
+def complete() -> bool:
+    if not dst_manifest.is_file():
+        return False
+    for bn in blob_names:
+        s, d = store / "blobs" / bn, dst_blobs / bn
+        if not d.is_file() or not s.is_file() or d.stat().st_size != s.stat().st_size:
+            return False
+    return True
+
+if complete():
+    print(f"     Reusing cached bundled model {ref}")
+    sys.exit(0)
+
+total = 0
+for bn in blob_names:
+    s = store / "blobs" / bn
+    if not s.is_file():
+        print(f"ERROR: missing blob {bn} for {ref}")
+        sys.exit(1)
+    d = dst_blobs / bn
+    if not (d.is_file() and d.stat().st_size == s.stat().st_size):
+        shutil.copy2(s, d)
+    total += s.stat().st_size
+shutil.copy2(src_manifest, dst_manifest)
+print(f"     Bundled {ref}: {len(blob_names)} blob(s), {total/1e9:.2f} GB")
+PYEOF
+fi
+
+echo "==> 7/7  Build Tauri app"
 cd "${FRONTEND_DIR}"
 npm install --silent
 npm run tauri build

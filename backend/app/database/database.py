@@ -69,6 +69,10 @@ def _migrate_db() -> None:
             if "deleted_at" not in cols:
                 conn.execute(text("ALTER TABLE candidates ADD COLUMN deleted_at DATETIME"))
                 conn.commit()
+            for _ai_col in ("diploma", "positioning", "profile_summary", "key_competencies"):
+                if _ai_col not in cols:
+                    conn.execute(text(f"ALTER TABLE candidates ADD COLUMN {_ai_col} TEXT"))
+                    conn.commit()
             # Indexes on email/phone for fast dedup lookup at ingest time.
             existing_indexes = {idx["name"] for idx in inspector.get_indexes("candidates")}
             if "ix_candidates_email" not in existing_indexes:

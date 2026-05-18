@@ -541,6 +541,10 @@ class CandidateRead(BaseModel):
     cv_language: str | None = None
     duplicate_of: str | None = None
     needs_review: bool = False
+    diploma: str | None = None
+    positioning: str | None = None
+    profile_summary: str | None = None
+    key_competencies: str | None = None
     skills: list[SkillRead]
     work_history: list[WorkHistoryRead]
     tags: list[TagRead]
@@ -555,6 +559,25 @@ class CandidatePatch(BaseModel):
     seniority_level: str | None = None
     status: str | None = None
     needs_review: bool | None = None
+    diploma: str | None = None
+    positioning: str | None = None
+    profile_summary: str | None = None
+    key_competencies: str | None = None
+
+
+class ExportRequest(BaseModel):
+    ids: list[str]
+    title: str
+
+
+class ExportResult(BaseModel):
+    filename: str
+    xlsx_b64: str
+    csv_text: str
+
+
+class SynthesizeResult(BaseModel):
+    queued: int
 
 
 class NoteRead(BaseModel):

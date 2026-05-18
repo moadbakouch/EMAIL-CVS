@@ -47,6 +47,7 @@ class ImapResumeFetcher:
                         continue
                     message = email.message_from_bytes(response_part[1])
                     saved.extend(self._save_pdf_attachments(message))
+                client.store(message_id, "+FLAGS", "\\Seen")
         return saved
 
     def _save_pdf_attachments(self, message: Message) -> list[Path]:

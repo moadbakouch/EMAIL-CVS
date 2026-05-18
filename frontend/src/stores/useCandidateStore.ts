@@ -34,6 +34,11 @@ interface CandidateState {
   selectedCandidateId: string | null;
   selectedIds: string[];
   selectionAnchorId: string | null;
+  // Row ids in the order the table currently displays them (after client
+  // sort). Kept in sync by CandidateTable so the export can number rows
+  // ("Code") in visible order.
+  tableOrder: string[];
+  setTableOrder: (ids: string[]) => void;
   viewMode: ViewMode;
   loading: boolean;
   error: string | null;
@@ -75,6 +80,7 @@ interface CandidateState {
   setSelectedCandidateId: (candidateId: string | null) => void;
 
   patchCandidate: (candidateId: string, data: Partial<Candidate>) => Promise<void>;
+  replaceCandidate: (updated: Candidate) => void;
   deleteCandidate: (candidateId: string) => Promise<void>;
   restoreCandidate: (candidateId: string) => Promise<void>;
   purgeCandidate: (candidateId: string) => Promise<void>;
@@ -128,6 +134,7 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
   selectedCandidateId: null,
   selectedIds: [],
   selectionAnchorId: null,
+  tableOrder: [],
   viewMode: "list",
   loading: false,
   error: null,
@@ -473,6 +480,8 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
     })),
   // Clears only the bulk (checkbox) selection — the active/previewed row is
   // independent and stays put so the preview pane doesn't flicker shut.
+  setTableOrder: (ids) => set({ tableOrder: ids }),
+
   clearSelection: () => set({ selectedIds: [], selectionAnchorId: null }),
   openProfile: (candidateId) =>
     set((state) => ({
@@ -484,6 +493,10 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
 
   patchCandidate: async (candidateId, data) => {
     const updated = await apiPatch(candidateId, data as Parameters<typeof apiPatch>[1]);
+    set((state) => ({ candidates: updateCandidate(state.candidates, updated) }));
+  },
+
+  replaceCandidate: (updated) => {
     set((state) => ({ candidates: updateCandidate(state.candidates, updated) }));
   },
 

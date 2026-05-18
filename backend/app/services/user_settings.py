@@ -50,6 +50,26 @@ def save_gmail_credentials(
     })
 
 
+def get_google_oauth() -> dict | None:
+    data = load()
+    client_id = data.get("google_client_id")
+    client_secret = data.get("google_client_secret")
+    if not client_id or not client_secret:
+        return None
+    return {"client_id": client_id, "client_secret": client_secret}
+
+
+def save_google_oauth(client_id: str, client_secret: str) -> None:
+    save({"google_client_id": client_id, "google_client_secret": client_secret})
+
+
+def clear_google_oauth() -> None:
+    data = load()
+    for key in ("google_client_id", "google_client_secret"):
+        data.pop(key, None)
+    _SETTINGS_FILE.write_text(json.dumps(data, indent=2))
+
+
 def get_ollama_model() -> str | None:
     return load().get("ollama_model") or None
 

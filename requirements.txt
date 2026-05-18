@@ -10,5 +10,6 @@ httpx
 pydantic
 python-dotenv
 python-multipart
+openpyxl
 google-auth-oauthlib
 google-api-python-client

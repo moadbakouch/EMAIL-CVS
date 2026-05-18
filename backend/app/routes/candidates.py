@@ -6,13 +6,27 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.database.database import get_db
-from app.models.api import CandidateListRead, CandidatePatch, CandidateRead
+import base64
+import logging
+from pathlib import Path
+
+from fastapi import BackgroundTasks
+
+from app.database.database import SessionLocal, get_db
+from app.models.api import (
+    CandidateListRead,
+    CandidatePatch,
+    CandidateRead,
+    ExportRequest,
+    ExportResult,
+    SynthesizeResult,
+)
 from app.models.schema import Candidate, Collection, Tag
 from app.services.candidate_service import (
+    apply_profile_synthesis,
     candidates_by_ids,
     delete_candidate,
     get_candidate,
@@ -22,7 +36,13 @@ from app.services.candidate_service import (
     restore_candidate,
     soft_delete_candidate,
 )
+from app.services.export_service import build_csv, build_xlsx
+from app.services.llm_service import SYNTHESIS_FIELDS, synthesize_profile
+from app.services.pdf_service import extract_full_text
 from app.services.vector_service import similar_candidate_ids
+
+logger = logging.getLogger(__name__)
+_backfill_running = False
 
 router = APIRouter(prefix="/api/candidates", tags=["candidates"])
 
@@ -168,6 +188,133 @@ def candidates_update(
     if not candidate:
         raise HTTPException(status_code=404, detail="Candidate not found.")
     return candidate
+
+
+def _resume_text_for(candidate: Candidate) -> str | None:
+    """Re-derive the CV text from the stored PDF for (re)synthesis.
+
+    Returns None when the file is gone/unreadable so callers can skip
+    instead of crashing or (worse) moving the file to rejected_pdfs.
+    """
+    path = Path(candidate.document_path)
+    if not path.is_file():
+        return None
+    try:
+        text = extract_full_text(path)
+    except Exception:
+        logger.exception("Could not extract text for candidate %s", candidate.id)
+        return None
+    return text or None
+
+
+@router.post("/export", response_model=ExportResult)
+def export_template(payload: ExportRequest, db: Session = Depends(get_db)) -> ExportResult:
+    """Build the KL-teams selection .xlsx (+ mirrored .csv) for the given
+    candidate ids, in the order supplied (Code = list order)."""
+    candidates = candidates_by_ids(db, payload.ids)
+    if not candidates:
+        raise HTTPException(status_code=400, detail="No candidates selected.")
+    title = payload.title.strip()
+    xlsx = build_xlsx(candidates, title)
+    csv_text = build_csv(candidates, title)
+    stamp = date.today().strftime("%d_%m_%Y")
+    return ExportResult(
+        filename=f"candidates_{stamp}",
+        xlsx_b64=base64.b64encode(xlsx).decode("ascii"),
+        csv_text=csv_text,
+    )
+
+
+@router.post("/{candidate_id}/synthesize", response_model=CandidateRead)
+def synthesize_candidate(
+    candidate_id: str,
+    field: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> CandidateRead:
+    """(Re)generate the AI export fields for one candidate. With ?field=<name>
+    only that field is overwritten; otherwise all four are regenerated."""
+    candidate = get_candidate(db, candidate_id)
+    if not candidate:
+        raise HTTPException(status_code=404, detail="Candidate not found.")
+    if field is not None and field not in SYNTHESIS_FIELDS:
+        raise HTTPException(status_code=422, detail=f"Unknown field '{field}'.")
+    resume_text = _resume_text_for(candidate)
+    if resume_text is None:
+        raise HTTPException(
+            status_code=422,
+            detail="CV introuvable ou illisible — impossible de régénérer.",
+        )
+    full_name = " ".join(
+        p for p in (candidate.first_name, candidate.last_name) if p
+    ) or None
+    try:
+        fields = synthesize_profile(
+            resume_text,
+            full_name=full_name,
+            years_of_experience=candidate.years_of_experience,
+            seniority=candidate.seniority_level,
+        )
+    except Exception as exc:
+        logger.exception("Synthesis failed for %s", candidate_id)
+        raise HTTPException(status_code=502, detail="Échec de la génération IA.") from exc
+    targets = (field,) if field else SYNTHESIS_FIELDS
+    for key in targets:
+        setattr(candidate, key, fields.get(key))
+    db.commit()
+    db.refresh(candidate)
+    return candidate
+
+
+def _run_backfill() -> None:
+    global _backfill_running
+    db = SessionLocal()
+    try:
+        rows = list(
+            db.scalars(
+                select(Candidate).where(
+                    Candidate.deleted_at.is_(None),
+                    or_(
+                        Candidate.diploma.is_(None),
+                        Candidate.positioning.is_(None),
+                        Candidate.profile_summary.is_(None),
+                        Candidate.key_competencies.is_(None),
+                    ),
+                )
+            ).all()
+        )
+        logger.info("Profile backfill: %d candidate(s) to process", len(rows))
+        for c in rows:
+            text = _resume_text_for(c)
+            if text is None:
+                continue
+            apply_profile_synthesis(db, c, text)
+    finally:
+        db.close()
+        _backfill_running = False
+
+
+@router.post("/synthesize-missing", response_model=SynthesizeResult)
+def synthesize_missing(
+    background: BackgroundTasks, db: Session = Depends(get_db)
+) -> SynthesizeResult:
+    """Backfill: queue synthesis for every live candidate missing any AI field.
+    Runs in the background; returns how many will be processed."""
+    global _backfill_running
+    pending = db.scalar(
+        select(func.count(Candidate.id)).where(
+            Candidate.deleted_at.is_(None),
+            or_(
+                Candidate.diploma.is_(None),
+                Candidate.positioning.is_(None),
+                Candidate.profile_summary.is_(None),
+                Candidate.key_competencies.is_(None),
+            ),
+        )
+    ) or 0
+    if pending and not _backfill_running:
+        _backfill_running = True
+        background.add_task(_run_backfill)
+    return SynthesizeResult(queued=int(pending))
 
 
 @router.delete("/{candidate_id}")

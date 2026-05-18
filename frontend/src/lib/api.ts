@@ -217,6 +217,81 @@ export async function exportCandidates(filters: CandidateFilters, searchQuery?: 
   URL.revokeObjectURL(url);
 }
 
+export async function synthesizeCandidate(
+  candidateId: string,
+  field?: "diploma" | "positioning" | "profile_summary" | "key_competencies",
+): Promise<Candidate> {
+  const response = await api.post<Candidate>(
+    `/api/candidates/${candidateId}/synthesize`,
+    null,
+    { params: field ? { field } : undefined },
+  );
+  return response.data;
+}
+
+export async function synthesizeMissing(): Promise<{ queued: number }> {
+  const response = await api.post<{ queued: number }>("/api/candidates/synthesize-missing");
+  return response.data;
+}
+
+interface ExportResult {
+  filename: string;
+  xlsx_b64: string;
+  csv_text: string;
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function browserDownload(name: string, data: BlobPart, mime: string): void {
+  const url = URL.createObjectURL(new Blob([data], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Build + save the KL-teams selection export (.xlsx + .csv) for the given
+ * candidate ids in order. In the Tauri app a native dialog picks the .xlsx
+ * destination and the .csv is written alongside it; in a browser both files
+ * download. Returns the saved base filename, or null if the user cancelled.
+ */
+export async function exportSelection(ids: string[], title: string): Promise<string | null> {
+  const { data } = await api.post<ExportResult>("/api/candidates/export", { ids, title });
+  const xlsxBytes = base64ToBytes(data.xlsx_b64);
+  // UTF-8 BOM so French Excel opens accented multi-line cells correctly.
+  const csvText = "﻿" + data.csv_text;
+
+  if (window.__TAURI__) {
+    const { save } = await import("@tauri-apps/api/dialog");
+    const target = await save({
+      defaultPath: `${data.filename}.xlsx`,
+      filters: [{ name: "Excel", extensions: ["xlsx"] }],
+    });
+    if (!target) return null;
+    const xlsxPath = target.endsWith(".xlsx") ? target : `${target}.xlsx`;
+    const csvPath = xlsxPath.replace(/\.xlsx$/i, ".csv");
+    const { writeBinaryFile, writeTextFile } = await import("@tauri-apps/api/fs");
+    await writeBinaryFile(xlsxPath, xlsxBytes);
+    await writeTextFile(csvPath, csvText);
+    return data.filename;
+  }
+
+  browserDownload(
+    `${data.filename}.xlsx`,
+    xlsxBytes.buffer as ArrayBuffer,
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+  browserDownload(`${data.filename}.csv`, csvText, "text/csv;charset=utf-8");
+  return data.filename;
+}
+
 // Tags
 export async function fetchTags(): Promise<Tag[]> {
   const response = await api.get<Tag[]>("/api/tags");
@@ -287,6 +362,19 @@ export async function startGmailAuth(): Promise<{ auth_url: string }> {
 
 export async function disconnectGmail(): Promise<void> {
   await api.delete("/api/auth/google");
+}
+
+export async function saveGoogleOAuth(clientId: string, clientSecret: string): Promise<UserSettings> {
+  const response = await api.post<UserSettings>("/api/settings/google-oauth", {
+    client_id: clientId,
+    client_secret: clientSecret,
+  });
+  return response.data;
+}
+
+export async function clearGoogleOAuth(): Promise<UserSettings> {
+  const response = await api.delete<UserSettings>("/api/settings/google-oauth");
+  return response.data;
 }
 
 // Setup

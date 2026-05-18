@@ -1,0 +1,89 @@
+name: Release Beta Windows EXE
+
+on:
+  push:
+    branches: [main, windows]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check commit message for BETA version
+        id: meta
+        run: |
+          MSG="${{ github.event.head_commit.message }}"
+          if [[ "$MSG" =~ ^BETA[[:space:]]([0-9]+\.[0-9]+(\.[0-9]+)?) ]]; then
+            echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            echo "is_beta=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_beta=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.meta.outputs.is_beta == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.meta.outputs.is_beta == 'true'
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-node@v4
+        if: steps.meta.outputs.is_beta == 'true'
+        with:
+          node-version: '20'
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.meta.outputs.is_beta == 'true'
+
+      - name: Cache Rust artifacts
+        if: steps.meta.outputs.is_beta == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri -> target
+
+      - name: Cache Ollama binary
+        if: steps.meta.outputs.is_beta == 'true'
+        uses: actions/cache@v4
+        with:
+          path: backend/bundled_bin
+          key: ollama-windows-amd64-latest
+
+      - name: Cache embedding model
+        if: steps.meta.outputs.is_beta == 'true'
+        uses: actions/cache@v4
+        with:
+          path: backend/bundled_models
+          key: all-MiniLM-L6-v2-onnx-v1
+
+      - name: Install Python dependencies
+        if: steps.meta.outputs.is_beta == 'true'
+        run: |
+          python -m venv venv
+          venv/Scripts/python -m pip install --quiet --upgrade pip
+          venv/Scripts/pip install --quiet -r requirements.txt
+
+      - name: Build Windows EXE
+        if: steps.meta.outputs.is_beta == 'true'
+        run: pwsh scripts/build_package.ps1
+
+      - name: Create / update GitHub Release
+        if: steps.meta.outputs.is_beta == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          SRC=$(find frontend/src-tauri/target/release/bundle/nsis -name "*-setup.exe" | head -1)
+          EXE="beta_cv_ai_${VERSION}_setup.exe"
+          cp "$SRC" "$EXE"
+          git log -1 --pretty=%B > release_notes.txt
+          gh release upload "v${VERSION}" "$EXE" --clobber \
+            || gh release create "v${VERSION}" --title "Beta ${VERSION}" --notes-file release_notes.txt "$EXE" \
+            || gh release upload "v${VERSION}" "$EXE" --clobber

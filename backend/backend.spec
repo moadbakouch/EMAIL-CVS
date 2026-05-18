@@ -8,12 +8,18 @@ Usage:
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all, copy_metadata
 
 block_cipher = None
+
+# AICV_NO_OLLAMA=1 builds the lean variant: no bundled Ollama engine (the
+# user installs it via the in-app setup screen). The embedding model is
+# still bundled. Set by build_package.sh when NO_OLLAMA=1.
+_NO_OLLAMA = os.environ.get("AICV_NO_OLLAMA") == "1"
 
 # Collect bundled resources if they were pre-downloaded by build_package.sh
 _SPEC_DIR = Path(SPECPATH)
@@ -22,7 +28,7 @@ _bundled_models = _SPEC_DIR / "bundled_models"
 if _bundled_models.exists():
     _datas.append((str(_bundled_models), "bundled_models"))
 _bundled_bin = _SPEC_DIR / "bundled_bin"
-if _bundled_bin.exists():
+if _bundled_bin.exists() and not _NO_OLLAMA:
     _datas.append((str(_bundled_bin), "bundled_bin"))
 
 # The app is 100% local — Gemini/google-generativeai was removed entirely.
@@ -36,11 +42,16 @@ _binaries = []
 _sklearn = collect_all("sklearn")
 _scipy = collect_all("scipy")
 _joblib = collect_all("joblib")
+# openpyxl powers the KL-teams .xlsx export; collect_all pulls its many
+# submodules so the frozen build can write workbooks.
+_openpyxl = collect_all("openpyxl")
 _ml_binaries = list(_sklearn[1]) + list(_scipy[1]) + list(_joblib[1])
-_ml_datas = list(_sklearn[0]) + list(_scipy[0]) + list(_joblib[0])
+_ml_datas = (
+    list(_sklearn[0]) + list(_scipy[0]) + list(_joblib[0]) + list(_openpyxl[0])
+)
 _ml_hidden = (
-    list(_sklearn[2]) + list(_scipy[2]) + list(_joblib[2])
-    + ["sklearn", "scipy", "joblib", "threadpoolctl", "sklearn.metrics"]
+    list(_sklearn[2]) + list(_scipy[2]) + list(_joblib[2]) + list(_openpyxl[2])
+    + ["sklearn", "scipy", "joblib", "threadpoolctl", "sklearn.metrics", "openpyxl"]
 )
 
 a = Analysis(

@@ -23,7 +23,12 @@ def _data_dir() -> Path:
     if env := os.getenv("EMAIL_CVS_DATA_DIR"):
         return Path(env)
     if getattr(sys, "frozen", False):
-        return Path.home() / "Library" / "Application Support" / "AICV"
+        if sys.platform == "win32":
+            base = os.getenv("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+            return Path(base) / "AICV"
+        if sys.platform == "darwin":
+            return Path.home() / "Library" / "Application Support" / "AICV"
+        return Path.home() / ".local" / "share" / "AICV"
     return Path(__file__).parent / "local_data"
 
 
@@ -70,13 +75,41 @@ if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         # Copy the ENTIRE ollama tree (binary + lib/ dylibs), preserving layout
         # so @rpath resolves. dirs_exist_ok lets it merge into an existing bin/.
         _bundled_bin = _meipass / "bundled_bin"
-        _ollama_dest = DATA_DIR / "bin" / "ollama"
+        _ollama_name = "ollama.exe" if sys.platform == "win32" else "ollama"
+        _ollama_dest = DATA_DIR / "bin" / _ollama_name
         if _bundled_bin.exists() and not _ollama_dest.exists():
             _shutil.copytree(
                 str(_bundled_bin), str(DATA_DIR / "bin"), dirs_exist_ok=True
             )
-            if _ollama_dest.exists():
+            if _ollama_dest.exists() and sys.platform != "win32":
                 _ollama_dest.chmod(0o755)
+
+        # Bundled LLM model (shipped as a Tauri *resource*, not via PyInstaller
+        # — it's multi-GB). Copied once into DATA_DIR/ollama_models, which is
+        # where the bundled Ollama looks (OLLAMA_MODELS in _run_ollama), so a
+        # fresh Mac with no internet/Ollama can still extract CVs + fill the
+        # AI fields. Merged (dirs_exist_ok) so a user-pulled model is kept.
+        try:
+            _res = Path(sys.executable).resolve().parent.parent / "Resources"
+            _cands = [
+                _res / "ollama_models",
+                _res / "resources" / "ollama_models",
+            ]
+            _cands += sorted(_res.glob("**/ollama_models"))
+            _src_models = next(
+                (p for p in _cands if (p / "manifests").is_dir()), None
+            )
+            _dst_models = DATA_DIR / "ollama_models"
+            if _src_models and not (_dst_models / "manifests").is_dir():
+                _shutil.copytree(
+                    str(_src_models), str(_dst_models), dirs_exist_ok=True
+                )
+                print(
+                    f"[run.py] installed bundled LLM model -> {_dst_models}",
+                    file=sys.stderr,
+                )
+        except Exception as _mexc:  # noqa: BLE001
+            print(f"[run.py] bundled model copy skipped: {_mexc}", file=sys.stderr)
     except Exception as _exc:  # noqa: BLE001 - never block startup on this
         print(f"[run.py] bundled-resource copy skipped: {_exc}", file=sys.stderr)
 
@@ -91,7 +124,11 @@ def _find_ollama() -> Path | None:
     exe_dir = Path(sys.executable).parent
     # Also search DATA_DIR/bin for binaries downloaded at runtime via the setup UI
     search_dirs = [exe_dir, DATA_DIR / "bin"]
-    for name in ("ollama-aarch64-apple-darwin", "ollama-x86_64-apple-darwin", "ollama"):
+    if sys.platform == "win32":
+        names = ("ollama.exe",)
+    else:
+        names = ("ollama-aarch64-apple-darwin", "ollama-x86_64-apple-darwin", "ollama")
+    for name in names:
         for d in search_dirs:
             p = d / name
             if p.is_file():
@@ -111,11 +148,15 @@ def _run_ollama(binary: Path, models_dir: Path) -> None:
     env = dict(os.environ)
     env["OLLAMA_HOST"] = "127.0.0.1:11435"
     env["OLLAMA_MODELS"] = str(models_dir)
+    _popen_kwargs = {}
+    if sys.platform == "win32":
+        _popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     _ollama_proc = subprocess.Popen(
         [str(binary), "serve"],
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        **_popen_kwargs,
     )
     _ollama_proc.wait()
 

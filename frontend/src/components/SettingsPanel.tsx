@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, CheckCircle2, ChevronDown, Circle, Download, Loader2, Mail, Play, Settings, Type, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { disconnectGmail, downloadOllamaStream, fetchSettings, fetchSetupStatus, pullModelStream, saveOllamaModel, saveSettings, startGmailAuth, startOllama } from "../lib/api";
+import { clearGoogleOAuth, disconnectGmail, downloadOllamaStream, fetchSettings, fetchSetupStatus, pullModelStream, saveGoogleOAuth, saveOllamaModel, saveSettings, startGmailAuth, startOllama } from "../lib/api";
 import type { SetupStatus, UserSettings } from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
 
@@ -26,6 +26,10 @@ export function SettingsPanel() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [gmailConnecting, setGmailConnecting] = useState(false);
+  const [gmailError, setGmailError] = useState<string | null>(null);
+  const [oauthClientId, setOauthClientId] = useState("");
+  const [oauthClientSecret, setOauthClientSecret] = useState("");
+  const [savingOAuth, setSavingOAuth] = useState(false);
   const gmailPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Ollama state
@@ -144,8 +148,35 @@ export function SettingsPanel() {
     }
   }
 
+  async function handleSaveOAuth() {
+    if (!oauthClientId.trim() || !oauthClientSecret.trim()) return;
+    setSavingOAuth(true);
+    setGmailError(null);
+    try {
+      const updated = await saveGoogleOAuth(oauthClientId.trim(), oauthClientSecret.trim());
+      setSettings(updated);
+      setOauthClientId("");
+      setOauthClientSecret("");
+    } catch {
+      setGmailError("Impossible d'enregistrer les identifiants Google.");
+    } finally {
+      setSavingOAuth(false);
+    }
+  }
+
+  async function handleEditCredentials() {
+    setGmailError(null);
+    try {
+      const updated = await clearGoogleOAuth();
+      setSettings(updated);
+    } catch {
+      setGmailError("Impossible de réinitialiser les identifiants.");
+    }
+  }
+
   async function handleConnectGmail() {
     setGmailConnecting(true);
+    setGmailError(null);
     try {
       const { auth_url } = await startGmailAuth();
       window.open(auth_url, "_blank");
@@ -167,6 +198,7 @@ export function SettingsPanel() {
       }, 1500);
     } catch {
       setGmailConnecting(false);
+      setGmailError("Identifiants Google manquants ou invalides. Vérifiez l'ID client et le secret.");
     }
   }
 
@@ -385,21 +417,58 @@ export function SettingsPanel() {
                   Déconnecter
                 </button>
               </div>
+            ) : settings && !settings.google_oauth_configured ? (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  value={oauthClientId}
+                  onChange={(e) => setOauthClientId(e.target.value)}
+                  placeholder="ID client OAuth Google"
+                  className="h-9 w-full rounded-lg border border-line px-3 text-sm focus:border-brand-500 focus:outline-none"
+                />
+                <input
+                  type="password"
+                  value={oauthClientSecret}
+                  onChange={(e) => setOauthClientSecret(e.target.value)}
+                  placeholder="Secret client OAuth Google"
+                  className="h-9 w-full rounded-lg border border-line px-3 text-sm focus:border-brand-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleSaveOAuth()}
+                  disabled={savingOAuth || !oauthClientId.trim() || !oauthClientSecret.trim()}
+                  className="flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-brand-700 text-xs font-medium text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {savingOAuth ? "Enregistrement…" : "Enregistrer les identifiants Google"}
+                </button>
+              </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => void handleConnectGmail()}
-                disabled={gmailConnecting}
-                className="flex h-10 w-full items-center justify-center gap-2 border border-line text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Mail className="h-4 w-4" />
-                {gmailConnecting ? "En attente de Google…" : "Connecter un compte Gmail"}
-              </button>
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleConnectGmail()}
+                  disabled={gmailConnecting}
+                  className="flex h-10 w-full items-center justify-center gap-2 border border-line text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Mail className="h-4 w-4" />
+                  {gmailConnecting ? "En attente de Google…" : "Connecter un compte Gmail"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleEditCredentials()}
+                  className="text-xs text-zinc-400 hover:text-zinc-600"
+                >
+                  Modifier les identifiants Google
+                </button>
+              </div>
+            )}
+            {gmailError && (
+              <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{gmailError}</p>
             )}
             <p className="text-xs text-zinc-400">
-              Vérifie votre boîte toutes les 10 min pour les e-mails avec pièces jointes PDF. Nécessite{" "}
-              <span className="font-medium text-zinc-600">GOOGLE_CLIENT_ID</span> et{" "}
-              <span className="font-medium text-zinc-600">GOOGLE_CLIENT_SECRET</span> dans .env.
+              Vérifie votre boîte toutes les 10 min pour les e-mails avec pièces jointes PDF.
+              Collez l'ID client et le secret OAuth depuis Google Cloud (voir{" "}
+              <span className="font-medium text-zinc-600">docs/GMAIL_SETUP.md</span>).
             </p>
           </div>
 

@@ -15,11 +15,24 @@ class SettingsRead(BaseModel):
     gmail_user_email: str | None
     font_size: str              # "small" | "medium" | "large"
     ollama_model: str | None    # effective active Ollama model
+    google_oauth_configured: bool  # OAuth client id+secret available (settings.json or env)
 
 
 class SettingsWrite(BaseModel):
     font_size: str | None = None
     ollama_model: str | None = None
+
+
+class GoogleOAuthWrite(BaseModel):
+    client_id: str
+    client_secret: str
+
+
+def _google_oauth_configured() -> bool:
+    if user_settings.get_google_oauth():
+        return True
+    cfg = get_settings()
+    return bool(cfg.google_client_id and cfg.google_client_secret)
 
 
 def _gmail_status() -> tuple[bool, str | None]:
@@ -42,6 +55,7 @@ def _build_read() -> SettingsRead:
         gmail_user_email=email,
         font_size=user_settings.get_font_size(),
         ollama_model=_effective_ollama_model(),
+        google_oauth_configured=_google_oauth_configured(),
     )
 
 
@@ -59,4 +73,16 @@ def save_settings_endpoint(body: SettingsWrite) -> SettingsRead:
         updates["ollama_model"] = body.ollama_model.strip()
     if updates:
         user_settings.save(updates)
+    return _build_read()
+
+
+@router.post("/settings/google-oauth", response_model=SettingsRead)
+def save_google_oauth_endpoint(body: GoogleOAuthWrite) -> SettingsRead:
+    user_settings.save_google_oauth(body.client_id.strip(), body.client_secret.strip())
+    return _build_read()
+
+
+@router.delete("/settings/google-oauth", response_model=SettingsRead)
+def clear_google_oauth_endpoint() -> SettingsRead:
+    user_settings.clear_google_oauth()
     return _build_read()

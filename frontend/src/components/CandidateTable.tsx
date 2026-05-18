@@ -27,6 +27,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Sparkles,
   Tag,
   Trash2,
   Upload,
@@ -34,6 +35,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { createPortal } from "react-dom";
 import { useCvUpload } from "../hooks/useCvUpload";
 import {
   ALL_STATUSES,
@@ -42,6 +44,7 @@ import {
   formatExperience,
   type Candidate,
 } from "../lib/types";
+import { exportSelection, synthesizeMissing } from "../lib/api";
 import { useCandidateStore } from "../stores/useCandidateStore";
 import { fullName, hasDisplayName } from "../lib/utils";
 import { Missing } from "./Missing";
@@ -76,6 +79,7 @@ export function CandidateTable() {
   const selectRange = useCandidateStore((s) => s.selectRange);
   const selectAll = useCandidateStore((s) => s.selectAll);
   const clearSelection = useCandidateStore((s) => s.clearSelection);
+  const setTableOrder = useCandidateStore((s) => s.setTableOrder);
   const openProfile = useCandidateStore((s) => s.openProfile);
   const deleteCandidate = useCandidateStore((s) => s.deleteCandidate);
   const patchCandidate = useCandidateStore((s) => s.patchCandidate);
@@ -114,6 +118,41 @@ export function CandidateTable() {
   const [jdOpen, setJdOpen] = useState(false);
   const [jdText, setJdText] = useState("");
   const [jdLoading, setJdLoading] = useState(false);
+  const [synthBusy, setSynthBusy] = useState(false);
+  const [synthMsg, setSynthMsg] = useState<string | null>(null);
+
+  async function handleGenerateAll() {
+    setSynthBusy(true);
+    setSynthMsg(null);
+    try {
+      const { queued } = await synthesizeMissing();
+      setSynthMsg(
+        queued > 0
+          ? `Génération IA lancée pour ${queued} candidat${queued === 1 ? "" : "s"} — les champs se rempliront progressivement (rafraîchissement automatique).`
+          : "Tous les candidats ont déjà leurs champs IA.",
+      );
+      // The backfill runs server-side; periodically refetch so populated
+      // fields appear without a manual refresh. Bounded so it can't loop.
+      if (queued > 0) {
+        let n = 0;
+        const tick = window.setInterval(() => {
+          n += 1;
+          void fetchCandidates();
+          if (n >= 12) {
+            window.clearInterval(tick);
+            setSynthMsg(null);
+          }
+        }, 20000);
+      } else {
+        setTimeout(() => setSynthMsg(null), 8000);
+      }
+    } catch {
+      setSynthMsg("Échec du lancement de la génération IA.");
+      setTimeout(() => setSynthMsg(null), 8000);
+    } finally {
+      setSynthBusy(false);
+    }
+  }
   const { state: uploadState, upload } = useCvUpload();
 
   async function handleJDMatch() {
@@ -227,12 +266,13 @@ export function CandidateTable() {
         id: "select",
         header: () => <SelectAllHeader />,
         enableSorting: false,
-        size: 36,
+        size: 40,
         cell: ({ row }) => <SelectCell id={row.original.id} />,
       },
       {
         id: "name",
         header: "Nom",
+        size: 240,
         accessorFn: fullName,
         cell: ({ row }) => {
           const c = row.original;
@@ -267,6 +307,7 @@ export function CandidateTable() {
       {
         id: "status",
         header: "Statut",
+        size: 110,
         accessorFn: (c) => c.status,
         cell: ({ row }) => {
           const cfg = STATUS_CONFIG[row.original.status] ?? STATUS_CONFIG.new;
@@ -281,15 +322,17 @@ export function CandidateTable() {
       {
         id: "title",
         header: "Poste",
+        size: 200,
         accessorFn: latestTitle,
         cell: ({ row }) => {
           const t = row.original.work_history[0]?.job_title ?? row.original.seniority_level;
-          return <span className="truncate text-sm">{t ? t : <Missing />}</span>;
+          return <span className="block truncate text-sm">{t ? t : <Missing />}</span>;
         },
       },
       {
         id: "experience",
         header: "Exp",
+        size: 80,
         accessorFn: (c) => c.years_of_experience ?? 0,
         cell: ({ row }) =>
           row.original.years_of_experience == null ? (
@@ -301,6 +344,7 @@ export function CandidateTable() {
       {
         id: "location",
         header: "Lieu",
+        size: 150,
         accessorFn: (c) => c.location ?? "",
         cell: ({ row }) => (
           <span className="flex min-w-0 items-center gap-1 truncate text-zinc-700">
@@ -312,6 +356,7 @@ export function CandidateTable() {
       {
         id: "tags",
         header: "Étiquettes",
+        size: 180,
         enableSorting: false,
         accessorFn: (c) => c.tags.map((t) => t.name).join(", "),
         cell: ({ row }) => <TagCell candidate={row.original} />,
@@ -320,7 +365,7 @@ export function CandidateTable() {
         id: "actions",
         header: "",
         enableSorting: false,
-        size: 40,
+        size: 44,
         cell: ({ row }) => (
           <RowMenu
             candidate={row.original}
@@ -347,9 +392,16 @@ export function CandidateTable() {
     [selectCandidate, openProfile, patchCandidate, deleteCandidate, toggleTagFilter, fetchCandidates],
   );
 
+  // While the preview pane is open the middle table is narrow, so drop the
+  // lowest-priority columns. This is a transient, derived view state layered
+  // on top of the user's persisted colVisible — it is NOT written to
+  // localStorage, so the manual column toggles are untouched and the columns
+  // reappear as soon as the preview closes.
+  const previewOpen = selectedCandidateId != null;
   const visibleColumns = columns.filter((col) => {
     const id = col.id as string;
     if (id === "select" || id === "name" || id === "actions") return true;
+    if (previewOpen && (id === "location" || id === "status")) return false;
     return colVisible[id] !== false;
   });
 
@@ -364,6 +416,10 @@ export function CandidateTable() {
 
   const orderedRows = table.getRowModel().rows;
   orderedIdsRef.current = orderedRows.map((r) => r.original.id);
+  const orderedIdsKey = orderedIdsRef.current.join(",");
+  useEffect(() => {
+    setTableOrder(orderedIdsRef.current);
+  }, [orderedIdsKey, setTableOrder]);
   const activeFilterCount =
     (filters.minExperience > 0 ? 1 : 0) +
     (filters.maxExperience < 30 ? 1 : 0) +
@@ -469,6 +525,21 @@ export function CandidateTable() {
           <FileSearch className="h-4 w-4" />
         </button>
 
+        {/* Générer pour tous (IA) — backfill missing AI export fields */}
+        <button
+          type="button"
+          onClick={() => void handleGenerateAll()}
+          disabled={synthBusy}
+          className="grid h-8 w-8 place-items-center rounded-xl border border-line/60 text-zinc-500 hover:bg-black/5 disabled:opacity-50 transition-colors"
+          title="Générer les champs IA (diplôme, positionnement, description, compétences) pour tous les candidats qui en manquent"
+        >
+          {synthBusy ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Sparkles className="h-4 w-4" />
+          )}
+        </button>
+
         {/* Export */}
         <button
           type="button"
@@ -479,6 +550,12 @@ export function CandidateTable() {
           <Download className="h-4 w-4" />
         </button>
       </div>
+
+      {synthMsg && (
+        <div className="shrink-0 border-b border-line bg-brand-50 px-4 py-2 text-sm text-brand-800">
+          {synthMsg}
+        </div>
+      )}
 
       {error && <div className="shrink-0 border-b border-line bg-red-50 px-4 py-2 text-sm text-signal-red">{error}</div>}
       {uploadState.kind === "uploading" && (
@@ -511,13 +588,25 @@ export function CandidateTable() {
         </div>
       )}
 
-      <div className="min-h-0 overflow-auto">
-        <table className="w-full text-sm">
+      <div className="min-h-0 overflow-y-auto overflow-x-hidden">
+        <table className="w-full table-fixed text-sm">
+          <colgroup>
+            {table.getVisibleLeafColumns().map((col) => (
+              <col key={col.id} style={{ width: `${col.getSize()}px` }} />
+            ))}
+          </colgroup>
           <thead className="sticky top-0 z-10 bg-white/80 backdrop-blur-sm text-left text-xs uppercase tracking-wide text-zinc-400">
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id}>
-                {hg.headers.map((h) => (
-                  <th key={h.id} className="border-b border-line px-3 py-3 font-semibold">
+                {hg.headers.map((h) => {
+                  const isIconCol = h.column.id === "select" || h.column.id === "actions";
+                  return (
+                  <th
+                    key={h.id}
+                    className={`border-b border-line py-3 font-semibold ${
+                      isIconCol ? "px-2 text-center" : "px-3"
+                    }`}
+                  >
                     {h.column.getCanSort() ? (
                       <button
                         type="button"
@@ -531,7 +620,8 @@ export function CandidateTable() {
                       flexRender(h.column.columnDef.header, h.getContext())
                     )}
                   </th>
-                ))}
+                  );
+                })}
               </tr>
             ))}
           </thead>
@@ -571,11 +661,25 @@ export function CandidateTable() {
                         : "border-l-transparent hover:bg-black/[0.04]"
                   }`}
                 >
-                  {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id} className="truncate px-3 py-2.5 align-middle">
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </td>
-                  ))}
+                  {row.getVisibleCells().map((cell) => {
+                    const colId = cell.column.id;
+                    // Icon-only columns must not get `truncate` — its
+                    // text-overflow:ellipsis renders a stray "…" next to the
+                    // checkbox / row-menu in their narrow fixed-width cells.
+                    const isIconCol = colId === "select" || colId === "actions";
+                    return (
+                      <td
+                        key={cell.id}
+                        className={
+                          isIconCol
+                            ? "overflow-hidden px-2 py-2.5 text-center align-middle"
+                            : "truncate px-3 py-2.5 align-middle"
+                        }
+                      >
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </td>
+                    );
+                  })}
                 </tr>
               );
             })}
@@ -626,14 +730,16 @@ export function CandidateTable() {
 
       <BulkBar />
 
-      {ctxMenu && (
-        <RowContextMenu
-          x={ctxMenu.x}
-          y={ctxMenu.y}
-          candidate={ctxMenu.candidate}
-          onClose={() => setCtxMenu(null)}
-        />
-      )}
+      {ctxMenu &&
+        createPortal(
+          <RowContextMenu
+            x={ctxMenu.x}
+            y={ctxMenu.y}
+            candidate={ctxMenu.candidate}
+            onClose={() => setCtxMenu(null)}
+          />,
+          document.body,
+        )}
 
       <Dialog.Root open={jdOpen} onOpenChange={(v) => { setJdOpen(v); if (!v) setJdText(""); }}>
         <Dialog.Portal>
@@ -932,7 +1038,7 @@ function TagCell({ candidate }: { candidate: Candidate }) {
   const visible = tags.slice(0, 2);
   const extra = tags.length - 2;
   return (
-    <div className="flex items-center gap-0.5 flex-wrap">
+    <div className="flex min-w-0 items-center gap-0.5 flex-nowrap overflow-hidden">
       {visible.map((t) => (
         <button
           key={t.id}
@@ -943,19 +1049,19 @@ function TagCell({ candidate }: { candidate: Candidate }) {
             void fetchCandidates();
           }}
           title="Filtrer par cette étiquette"
-          className="rounded-full px-1.5 py-0.5 text-xs font-medium hover:opacity-70 transition-opacity"
+          className="max-w-[72px] shrink-0 truncate rounded-full px-1.5 py-0.5 text-xs font-medium hover:opacity-70 transition-opacity"
           style={{ backgroundColor: t.colour + "22", color: t.colour }}
         >
           {t.name}
         </button>
       ))}
-      {extra > 0 && <span className="text-xs text-zinc-400">+{extra}</span>}
+      {extra > 0 && <span className="shrink-0 text-xs text-zinc-400">+{extra}</span>}
       <TagPopover candidateIds={[candidate.id]}>
         <button
           type="button"
           onClick={(e) => e.stopPropagation()}
           title="Gérer les étiquettes"
-          className="grid h-5 w-5 place-items-center rounded-full border border-dashed border-zinc-300 text-zinc-400 hover:border-brand-500 hover:text-brand-600 transition-colors"
+          className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-dashed border-zinc-300 text-zinc-400 hover:border-brand-500 hover:text-brand-600 transition-colors"
         >
           <Plus className="h-3 w-3" />
         </button>
@@ -1174,6 +1280,9 @@ function RowContextMenu({
   );
 }
 
+const DEFAULT_EXPORT_TITLE =
+  "Sélection de Consultants Seniors – Programmes de Transformation SI & Métiers Bancaires";
+
 function BulkBar() {
   const selectedIds = useCandidateStore((s) => s.selectedIds);
   const patchCandidate = useCandidateStore((s) => s.patchCandidate);
@@ -1182,7 +1291,32 @@ function BulkBar() {
   const purgeCandidate = useCandidateStore((s) => s.purgeCandidate);
   const trashView = useCandidateStore((s) => s.trashView);
   const clearSelection = useCandidateStore((s) => s.clearSelection);
+  const tableOrder = useCandidateStore((s) => s.tableOrder);
   const [busy, setBusy] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportTitle, setExportTitle] = useState(DEFAULT_EXPORT_TITLE);
+  const [exporting, setExporting] = useState(false);
+  const [exportErr, setExportErr] = useState<string | null>(null);
+
+  async function doExport() {
+    if (exporting) return;
+    setExporting(true);
+    setExportErr(null);
+    try {
+      const sel = new Set(selectedIds);
+      const ordered = tableOrder.filter((id) => sel.has(id));
+      const ids = ordered.length === sel.size ? ordered : [...selectedIds];
+      const saved = await exportSelection(
+        ids,
+        exportTitle.trim() || DEFAULT_EXPORT_TITLE,
+      );
+      if (saved !== null) setExportOpen(false);
+    } catch {
+      setExportErr("Échec de l'export. Vérifiez la sélection et réessayez.");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   if (selectedIds.length < 1) return null;
   const n = selectedIds.length;
@@ -1323,6 +1457,19 @@ function BulkBar() {
               <Trash2 className="h-4 w-4" />
               Supprimer
             </button>
+            <span className="mx-1 h-5 w-px bg-line" />
+            <button
+              type="button"
+              onClick={() => {
+                setExportErr(null);
+                setExportOpen(true);
+              }}
+              className="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-50"
+              title="Exporter la sélection (Excel + CSV)"
+            >
+              <Download className="h-4 w-4" />
+              Exporter
+            </button>
           </>
         )}
         <span className="mx-1 h-5 w-px bg-line" />
@@ -1337,6 +1484,67 @@ function BulkBar() {
         </button>
         {busy && <Loader2 className="mx-1 h-4 w-4 animate-spin text-brand-500" />}
       </div>
+
+      <Dialog.Root open={exportOpen} onOpenChange={setExportOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/20 backdrop-blur-md" />
+          <Dialog.Content className="pointer-events-auto fixed left-1/2 top-[22%] z-50 w-full max-w-lg -translate-x-1/2 rounded-3xl border border-line/50 bg-white/95 backdrop-blur-3xl p-5 shadow-float focus:outline-none">
+            <div className="mb-3 flex items-center justify-between">
+              <Dialog.Title className="text-sm font-semibold">
+                Exporter {selectedIds.length} candidat{selectedIds.length > 1 ? "s" : ""}
+              </Dialog.Title>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  className="grid h-7 w-7 place-items-center text-zinc-500 hover:text-zinc-800"
+                  aria-label="Fermer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </Dialog.Close>
+            </div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-600">
+              Titre du document (cellule C3)
+            </label>
+            <textarea
+              value={exportTitle}
+              onChange={(e) => setExportTitle(e.target.value)}
+              rows={2}
+              autoFocus
+              className="selectable w-full resize-none rounded-xl border border-line/60 bg-white/80 px-3 py-2.5 text-sm focus:border-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500/30 transition-all"
+            />
+            <p className="mt-2 text-xs text-zinc-500">
+              Un fichier Excel (.xlsx) et un CSV seront générés, classés dans l'ordre du tableau.
+            </p>
+            {exportErr && (
+              <p className="mt-2 text-xs text-signal-red">{exportErr}</p>
+            )}
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  className="h-9 rounded-xl border border-line px-4 text-sm text-zinc-600 hover:bg-zinc-50 transition-colors"
+                >
+                  Annuler
+                </button>
+              </Dialog.Close>
+              <button
+                type="button"
+                onClick={() => void doExport()}
+                disabled={exporting}
+                className="flex h-9 items-center gap-2 rounded-xl bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800 disabled:opacity-50 transition-colors"
+              >
+                {exporting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4" />
+                )}
+                {exporting ? "Génération…" : "Exporter"}
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

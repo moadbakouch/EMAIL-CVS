@@ -39,6 +39,10 @@ export interface Candidate {
   cv_language: string | null;
   duplicate_of: string | null;
   needs_review: boolean;
+  diploma: string | null;
+  positioning: string | null;
+  profile_summary: string | null;
+  key_competencies: string | null;
   skills: Skill[];
   work_history: WorkHistory[];
   tags: Tag[];
@@ -149,6 +153,7 @@ export interface UserSettings {
   gmail_user_email: string | null;
   font_size: "small" | "medium" | "large";
   ollama_model: string | null;
+  google_oauth_configured: boolean;
 }
 
 export const STATUS_CONFIG: Record<string, { bg: string; text: string; dot: string; label: string }> = {
