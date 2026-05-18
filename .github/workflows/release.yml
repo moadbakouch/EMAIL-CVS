@@ -1,0 +1,85 @@
+name: Release Beta DMG
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+
+    steps:
+      - name: Check commit message for BETA version
+        id: meta
+        run: |
+          MSG="${{ github.event.head_commit.message }}"
+          if [[ "$MSG" =~ ^BETA[[:space:]]([0-9]+\.[0-9]+(\.[0-9]+)?) ]]; then
+            echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            echo "is_beta=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_beta=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.meta.outputs.is_beta == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.meta.outputs.is_beta == 'true'
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-node@v4
+        if: steps.meta.outputs.is_beta == 'true'
+        with:
+          node-version: '20'
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.meta.outputs.is_beta == 'true'
+
+      - name: Cache Rust artifacts
+        if: steps.meta.outputs.is_beta == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri -> target
+
+      - name: Cache Ollama binary
+        if: steps.meta.outputs.is_beta == 'true'
+        uses: actions/cache@v4
+        with:
+          path: backend/bundled_bin
+          key: ollama-darwin-latest
+
+      - name: Cache embedding model
+        if: steps.meta.outputs.is_beta == 'true'
+        uses: actions/cache@v4
+        with:
+          path: backend/bundled_models
+          key: all-MiniLM-L6-v2-onnx-v1
+
+      - name: Install Python dependencies
+        if: steps.meta.outputs.is_beta == 'true'
+        run: |
+          python3 -m venv venv
+          venv/bin/pip install --quiet -r requirements.txt
+
+      - name: Build DMG
+        if: steps.meta.outputs.is_beta == 'true'
+        run: bash scripts/build_package.sh
+
+      - name: Create GitHub Release
+        if: steps.meta.outputs.is_beta == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          SRC=$(find frontend/src-tauri/target/release/bundle/dmg -name "*.dmg" | head -1)
+          DMG="beta_cv_ai_${VERSION}.dmg"
+          cp "$SRC" "$DMG"
+          git log -1 --pretty=%B > /tmp/release_notes.txt
+          gh release create "v${VERSION}" \
+            --title "Beta ${VERSION}" \
+            --notes-file /tmp/release_notes.txt \
+            "$DMG"
