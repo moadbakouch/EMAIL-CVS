@@ -31,9 +31,10 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCvUpload } from "../hooks/useCvUpload";
-import { STATUS_CONFIG, type Candidate } from "../lib/types";
+import { STATUS_CONFIG, formatExperience, type Candidate } from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
-import { fullName } from "../lib/utils";
+import { fullName, hasDisplayName } from "../lib/utils";
+import { Missing } from "./Missing";
 
 const SORT_KEY = "cv_table_sort";
 
@@ -192,7 +193,7 @@ export function CandidateTable() {
           return (
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="truncate font-medium">{fullName(c)}</span>
+                <span className="truncate font-medium">{hasDisplayName(c) ? fullName(c) : <Missing />}</span>
                 {c.needs_review && (
                   <span
                     title="Extraction incomplète — à revoir"
@@ -212,7 +213,7 @@ export function CandidateTable() {
                   </span>
                 )}
               </div>
-              <div className="truncate text-xs text-zinc-500">{c.email ?? "Sans e-mail"}</div>
+              <div className="truncate text-xs text-zinc-500">{c.email ? c.email : <Missing />}</div>
             </div>
           );
         },
@@ -235,15 +236,21 @@ export function CandidateTable() {
         id: "title",
         header: "Poste",
         accessorFn: latestTitle,
-        cell: ({ row }) => <span className="truncate text-sm">{latestTitle(row.original)}</span>,
+        cell: ({ row }) => {
+          const t = row.original.work_history[0]?.job_title ?? row.original.seniority_level;
+          return <span className="truncate text-sm">{t ? t : <Missing />}</span>;
+        },
       },
       {
         id: "experience",
         header: "Exp",
         accessorFn: (c) => c.years_of_experience ?? 0,
-        cell: ({ row }) => (
-          <span className="font-medium">{row.original.years_of_experience ?? "—"} ans</span>
-        ),
+        cell: ({ row }) =>
+          row.original.years_of_experience == null ? (
+            <Missing />
+          ) : (
+            <span className="font-medium">{formatExperience(row.original.years_of_experience)} ans</span>
+          ),
       },
       {
         id: "location",
@@ -252,7 +259,7 @@ export function CandidateTable() {
         cell: ({ row }) => (
           <span className="flex min-w-0 items-center gap-1 truncate text-zinc-700">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-            {row.original.location ?? "—"}
+            {row.original.location ? row.original.location : <Missing />}
           </span>
         ),
       },

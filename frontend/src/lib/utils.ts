@@ -2,7 +2,14 @@ import type { Candidate } from "./types";
 
 export function fullName(c: Pick<Candidate, "first_name" | "last_name" | "email">): string {
   const name = [c.first_name, c.last_name].filter(Boolean).join(" ");
-  return name || c.email || "Unknown";
+  // Empty (not "Unknown") so missing names sort last and the cell can flag them.
+  return name || c.email || "";
+}
+
+export function hasDisplayName(
+  c: Pick<Candidate, "first_name" | "last_name" | "email">,
+): boolean {
+  return Boolean(c.first_name || c.last_name || c.email);
 }
 
 export function buildSummary(c: Candidate): string {

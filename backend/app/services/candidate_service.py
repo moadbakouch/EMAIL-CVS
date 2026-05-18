@@ -44,6 +44,43 @@ def _split_skill(raw: str) -> list[str]:
     return out or ([s] if s and s.lower() not in {"etc", "etc."} else [])
 
 
+def _compute_experience_years(work_history) -> tuple[float | None, bool]:
+    """Total *real work* experience from work_history date ranges.
+
+    Education is structurally excluded (it is never a work_history entry);
+    internships/jobs ARE entries so they count. Overlapping roles (e.g. job +
+    freelance) are merged so concurrent time isn't double-counted.
+    Returns (years, computed) — computed=False when no entry has usable dates.
+    """
+    today = date.today()
+    intervals: list[tuple[date, date]] = []
+    for item in work_history:
+        start = item.start_date
+        if not start:
+            continue
+        end = item.end_date or today
+        if end > today:
+            end = today
+        if end < start:
+            continue
+        intervals.append((start, end))
+
+    if not intervals:
+        return None, False
+
+    intervals.sort(key=lambda iv: iv[0])
+    merged: list[list[date]] = [list(intervals[0])]
+    for start, end in intervals[1:]:
+        if start <= merged[-1][1]:
+            if end > merged[-1][1]:
+                merged[-1][1] = end
+        else:
+            merged.append([start, end])
+
+    total_days = sum((end - start).days for start, end in merged)
+    return total_days / 365.25, True
+
+
 def _clean_skill_name(name: str) -> str:
     cleaned = " ".join(name.strip().split())
     return canonicalize_skill(cleaned) if cleaned else cleaned
@@ -92,7 +129,17 @@ def create_candidate_from_extract(
     candidate.email = extract.email
     candidate.phone = extract.phone
     candidate.location = extract.location
-    candidate.years_of_experience = extract.years_of_experience
+    # Experience = real work only. Computed from work_history date ranges so
+    # education never inflates it. Date-less-but-has-jobs → trust the LLM
+    # number but flag for review; no jobs at all (students) → 0.
+    computed, did_compute = _compute_experience_years(extract.work_history)
+    if did_compute:
+        candidate.years_of_experience = computed
+    elif extract.work_history:
+        candidate.years_of_experience = extract.years_of_experience
+        needs_review = True
+    else:
+        candidate.years_of_experience = 0.0
     candidate.seniority_level = extract.seniority_level
     candidate.role_category = extract.role_category
     candidate.cv_language = extract.cv_language

@@ -5,9 +5,10 @@ import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import { createNote, deleteNote, documentUrl, fetchNotes } from "../lib/api";
-import { ALL_STATUSES, STATUS_CONFIG, TAG_PALETTE, type Candidate, type CandidateNote } from "../lib/types";
+import { ALL_STATUSES, STATUS_CONFIG, TAG_PALETTE, formatExperience, type Candidate, type CandidateNote } from "../lib/types";
 import { useCandidateStore } from "../stores/useCandidateStore";
-import { buildSummary, fullName } from "../lib/utils";
+import { buildSummary, fullName, hasDisplayName } from "../lib/utils";
+import { Missing } from "./Missing";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
@@ -151,7 +152,7 @@ export function PreviewPane() {
               className="block truncate text-left text-sm font-semibold hover:text-brand-700"
               title="Click to edit name"
             >
-              {fullName(candidate)}
+              {hasDisplayName(candidate) ? fullName(candidate) : <Missing />}
             </button>
           )}
           <p className="truncate text-xs text-zinc-500">
@@ -231,7 +232,7 @@ export function PreviewPane() {
                   className="flex-1 border-b border-brand-300 bg-transparent focus:outline-none"
                 />
               ) : (
-                <span>{candidate.location ?? <span className="text-zinc-400">—</span>}</span>
+                <span>{candidate.location ? candidate.location : <Missing />}</span>
               )}
             </button>
             <button
@@ -251,7 +252,7 @@ export function PreviewPane() {
                   className="w-16 border-b border-brand-300 bg-transparent focus:outline-none"
                 />
               ) : (
-                <span>{candidate.years_of_experience != null ? `${candidate.years_of_experience} yrs exp` : <span className="text-zinc-400">—</span>}</span>
+                <span>{candidate.years_of_experience != null ? `${formatExperience(candidate.years_of_experience)} yrs exp` : <Missing />}</span>
               )}
             </button>
           </div>
@@ -514,7 +515,7 @@ function ContactRow({ icon, value }: { icon: React.ReactNode; value: string | nu
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <span className="shrink-0 text-zinc-400">{icon}</span>
-      <span className="truncate">{value ?? <span className="text-zinc-400">—</span>}</span>
+      <span className="truncate">{value ? value : <Missing />}</span>
     </div>
   );
 }

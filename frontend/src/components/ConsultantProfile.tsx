@@ -12,8 +12,9 @@ import {
 } from "lucide-react";
 import { documentUrl } from "../lib/api";
 import { useCandidateStore } from "../stores/useCandidateStore";
-import type { Candidate } from "../lib/types";
-import { buildSummary, fullName } from "../lib/utils";
+import { formatExperience, type Candidate } from "../lib/types";
+import { buildSummary, fullName, hasDisplayName } from "../lib/utils";
+import { Missing } from "./Missing";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 
@@ -111,10 +112,10 @@ export function ConsultantProfile() {
             <ArrowLeft className="h-4 w-4" />
           </button>
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-semibold">{fullName(candidate)}</h1>
+            <h1 className="truncate text-sm font-semibold">{hasDisplayName(candidate) ? fullName(candidate) : <Missing />}</h1>
             <p className="truncate text-xs text-zinc-500">
-              {candidate.work_history[0]?.job_title ?? candidate.seniority_level ?? "Seniority unknown"}
-              {candidate.years_of_experience != null ? ` · ${candidate.years_of_experience} yrs` : ""}
+              {candidate.work_history[0]?.job_title ?? candidate.seniority_level ?? <Missing />}
+              {candidate.years_of_experience != null ? ` · ${formatExperience(candidate.years_of_experience)} yrs` : ""}
             </p>
           </div>
         </div>
@@ -243,7 +244,7 @@ function OverviewPane({
         <ContactRow icon={<MapPin className="h-3.5 w-3.5" />} value={candidate.location} />
         <ContactRow
           icon={<Briefcase className="h-3.5 w-3.5" />}
-          value={candidate.years_of_experience != null ? `${candidate.years_of_experience} yrs experience` : null}
+          value={candidate.years_of_experience != null ? `${formatExperience(candidate.years_of_experience)} yrs experience` : null}
         />
       </div>
 
@@ -326,7 +327,7 @@ function ContactRow({ icon, value }: { icon: React.ReactNode; value: string | nu
   return (
     <div className="flex min-w-0 items-center gap-2 text-zinc-700">
       <span className="text-zinc-400">{icon}</span>
-      <span className="truncate">{value ?? <span className="text-zinc-400">—</span>}</span>
+      <span className="truncate">{value ? value : <Missing />}</span>
     </div>
   );
 }

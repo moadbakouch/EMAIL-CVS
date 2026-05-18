@@ -76,6 +76,14 @@ export interface CandidateListResponse {
   filtered_candidates?: number;
 }
 
+/** Display experience as rounded integer years; sub-year → "<1". */
+export function formatExperience(n: number | null | undefined): string {
+  if (n == null) return "—";
+  if (n <= 0) return "0";
+  if (n < 1) return "<1";
+  return String(Math.round(n));
+}
+
 export interface ProcessingStatus {
   pending: number;
   totalFiles: number;

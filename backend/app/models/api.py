@@ -180,12 +180,127 @@ def _parse_date(value: Any) -> date | None:
     return None
 
 
+_DASHES = "—–―‒−"  # em / en / horizontal-bar / figure / minus
+
+# Country canonicalization → French (extensible; add variants as observed).
+_COUNTRY_FR: dict[str, str] = {
+    "morocco": "Maroc", "maroc": "Maroc", "ma": "Maroc", "mar": "Maroc",
+    "france": "France", "fr": "France", "fra": "France",
+    "usa": "États-Unis", "united states": "États-Unis", "us": "États-Unis",
+    "united states of america": "États-Unis", "états-unis": "États-Unis",
+    "etats-unis": "États-Unis", "u.s.a.": "États-Unis",
+    "uk": "Royaume-Uni", "united kingdom": "Royaume-Uni",
+    "royaume-uni": "Royaume-Uni", "england": "Royaume-Uni",
+    "spain": "Espagne", "espagne": "Espagne", "españa": "Espagne",
+    "germany": "Allemagne", "allemagne": "Allemagne", "deutschland": "Allemagne",
+    "canada": "Canada", "tunisia": "Tunisie", "tunisie": "Tunisie",
+    "algeria": "Algérie", "algérie": "Algérie", "algerie": "Algérie",
+    "belgium": "Belgique", "belgique": "Belgique",
+    "switzerland": "Suisse", "suisse": "Suisse",
+    "italy": "Italie", "italie": "Italie", "portugal": "Portugal",
+    "netherlands": "Pays-Bas", "pays-bas": "Pays-Bas",
+    "senegal": "Sénégal", "sénégal": "Sénégal",
+    "ivory coast": "Côte d'Ivoire", "côte d'ivoire": "Côte d'Ivoire",
+    "cote d'ivoire": "Côte d'Ivoire",
+    "egypt": "Égypte", "égypte": "Égypte", "egypte": "Égypte",
+    "ireland": "Irlande", "irlande": "Irlande",
+    "luxembourg": "Luxembourg",
+    "sweden": "Suède", "suède": "Suède", "norway": "Norvège", "norvège": "Norvège",
+    "denmark": "Danemark", "danemark": "Danemark",
+    "poland": "Pologne", "pologne": "Pologne",
+    "turkey": "Turquie", "turquie": "Turquie",
+    "india": "Inde", "inde": "Inde", "china": "Chine", "chine": "Chine",
+    "japan": "Japon", "japon": "Japon",
+    "brazil": "Brésil", "brésil": "Brésil", "bresil": "Brésil",
+    "mexico": "Mexique", "mexique": "Mexique",
+    "australia": "Australie", "australie": "Australie",
+    "qatar": "Qatar",
+    "saudi arabia": "Arabie Saoudite", "arabie saoudite": "Arabie Saoudite",
+    "uae": "Émirats Arabes Unis", "united arab emirates": "Émirats Arabes Unis",
+    "émirats arabes unis": "Émirats Arabes Unis",
+    "emirats arabes unis": "Émirats Arabes Unis",
+}
+
+# Segments that are street/address noise, not a city.
+_ADDR_NOISE = re.compile(
+    r"\d|\b(rue|avenue|av|bd|boulevard|blvd|app|apt|appartement|apartment|"
+    r"n°|no|street|st|road|rd|étage|etage|floor|lot|résidence|residence|"
+    r"quartier|secteur|bp|cedex|imm|immeuble)\b",
+    re.IGNORECASE,
+)
+
+_NAME_PARTICLES = {
+    "de", "du", "des", "la", "le", "l", "von", "van", "der", "den",
+    "da", "di", "del", "della", "dello", "bin", "ben", "al", "el", "of", "the",
+}
+
+
+def _clean_text(s: str) -> str:
+    """Strip em/en-dashes & bullets, collapse whitespace, trim edge separators."""
+    for d in _DASHES:
+        s = s.replace(d, "-")
+    s = s.replace("•", " ").replace("·", " ")
+    s = re.sub(r"\s+", " ", s).strip()
+    return s.strip(" -–—·,;|")
+
+
+def _title_token(tok: str) -> str:
+    def cap(w: str) -> str:
+        return w[:1].upper() + w[1:].lower() if w else w
+
+    # Title-case across hyphens and apostrophes (Jean-Pierre, O'Brien).
+    for sep in ("-", "'", "’"):
+        if sep in tok:
+            return sep.join(_title_token(p) for p in tok.split(sep))
+    low = tok.lower()
+    if low.startswith("mc") and len(tok) > 2:
+        return "Mc" + cap(tok[2:])
+    return cap(tok)
+
+
+def _normalize_name(value: Any) -> str | None:
+    s = _coerce_str(value)
+    if not s:
+        return None
+    tokens = [t for t in _clean_text(s).split(" ") if t]
+    out: list[str] = []
+    for i, tok in enumerate(tokens):
+        if i > 0 and tok.lower().strip(".") in _NAME_PARTICLES:
+            out.append(tok.lower().strip("."))
+        else:
+            out.append(_title_token(tok))
+    return " ".join(out) or None
+
+
+def _normalize_location(value: Any) -> str | None:
+    s = _coerce_str(value)
+    if not s:
+        return None
+    segments = [seg.strip() for seg in _clean_text(s).split(",") if seg.strip()]
+    if not segments:
+        return None
+    country = None
+    if segments and segments[-1].lower() in _COUNTRY_FR:
+        country = _COUNTRY_FR[segments[-1].lower()]
+        segments = segments[:-1]
+    # City = last remaining segment that isn't street/number noise.
+    city = None
+    for seg in reversed(segments):
+        if not _ADDR_NOISE.search(seg):
+            city = seg
+            break
+    if not city:
+        return country
+    city = " ".join(_title_token(w) for w in city.split(" ") if w)
+    return f"{city}, {country}" if country else city
+
+
 def _coerce_str(value: Any) -> str | None:
     if value is None:
         return None
-    if isinstance(value, str):
-        return value.strip() or None
-    return str(value).strip() or None
+    s = value if isinstance(value, str) else str(value)
+    s = _clean_text(s)
+    return s or None
 
 
 class WorkHistoryExtract(BaseModel):
@@ -229,6 +344,13 @@ class CandidateExtract(BaseModel):
 
         for field in ("first_name", "last_name", "email", "phone", "location", "seniority_level"):
             out[field] = _coerce_str(out.get(field))
+
+        # Universal formatting so the same input always renders identically.
+        out["first_name"] = _normalize_name(out.get("first_name"))
+        out["last_name"] = _normalize_name(out.get("last_name"))
+        out["location"] = _normalize_location(out.get("location"))
+        if out.get("email"):
+            out["email"] = out["email"].lower()
 
         out["role_category"] = _normalize_role(out.get("role_category"))
         out["cv_language"] = _normalize_language(out.get("cv_language"))

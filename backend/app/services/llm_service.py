@@ -15,7 +15,9 @@ settings = get_settings()
 
 
 def build_extraction_prompt(resume_text: str) -> str:
-    return f"""You extract structured data from a résumé/CV. The CV may be in ANY language (French, English, Arabic, Spanish, etc.) — extract regardless of language. Copy values verbatim from the CV. Do not invent facts. Use null only when a field is genuinely absent.
+    return f"""You extract structured data from a résumé/CV. The CV may be in ANY language (French, English, Arabic, Spanish, etc.) — extract regardless of language. Do not invent facts. Use null only when a field is genuinely absent.
+
+LANGUAGE NORMALIZATION — for consistency across all candidates, output these IN FRENCH regardless of the CV's language: job titles (work_history "title"), the country in "location", and descriptive skill phrases (e.g. "Backend Developer" → "Développeur Backend", "Morocco" → "Maroc", "Project Management" → "Gestion de projet"). KEEP VERBATIM (never translate): the person's name, company names, and universal technology/tool names (Python, React, Docker, Kubernetes, AWS, SQL, Git, Linux, etc.).
 
 CV TEXT:
 ---
@@ -23,14 +25,14 @@ CV TEXT:
 ---
 
 Return ONE JSON object with EXACTLY these keys (always include every key):
-- first_name / last_name: split the candidate's full name into given name vs family name.
+- first_name / last_name: split the candidate's full name into given name vs family name (verbatim, not translated).
 - email: a valid address from the CV (prefer a professional over a personal one), else null.
 - phone: keep +, spaces, parentheses; prefer the mobile; else null.
-- location: the candidate's own city and country if available (e.g. "Rabat, Morocco", "Paris, France") — not an employer's address; else null.
-- years_of_experience: a number; for a range use the lower bound; null if undeterminable.
+- location: the candidate's own city and country, country IN FRENCH (e.g. "Rabat, Maroc", "Paris, France", "Londres, Royaume-Uni") — not an employer's address; else null.
+- years_of_experience: best-effort total professional years; used only as a fallback — may be null (the system recomputes this from work_history dates).
 - seniority_level: one of "Junior", "Mid", "Senior", "Lead", or null.
-- skills: an array of SHORT atomic skills (≤4 words each), ONE technology/skill per array item. Split any list or "Category: A, B, C" into separate items (e.g. "C", "Java", "Python"). Strip version numbers ("React 18" → "React"). Exclude generic soft skills.
-- work_history: array of objects {{"company","title","start_date","end_date"}}. Dates "YYYY-MM-DD" (year-only → "YYYY-01-01"); end_date null if the role is current; one object per role, most recent first.
+- skills: an array of SHORT atomic skills (≤4 words each), ONE technology/skill per array item. Split any list or "Category: A, B, C" into separate items (e.g. "C", "Java", "Python"). Strip version numbers ("React 18" → "React"). Exclude generic soft skills. Descriptive skills IN FRENCH ("Project Management" → "Gestion de projet"); universal tech names kept as-is (Python, React, Docker, AWS…).
+- work_history: ONLY real professional experience — paid jobs, internships/stages, freelance, apprenticeship/alternance, contract roles. Do NOT include education, degrees, universities/schools, diplomas, "formation", coursework, certifications, or personal/academic projects. Each object {{"company","title","start_date","end_date"}}; "title" IN FRENCH (e.g. "Software Engineer" → "Ingénieur logiciel"); "company" kept verbatim. Dates "YYYY-MM-DD" (year-only → "YYYY-01-01"); end_date null if the role is current; one object per role, most recent first.
 - role_category: one of "Frontend","Backend","Full-Stack","Data Engineer","Data Scientist","DevOps","Mobile","PM","Designer","QA","Security","Other", or null.
 - cv_language: "fr", "en", or null.
 
