@@ -45,9 +45,27 @@ if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         import shutil as _shutil
         _meipass = Path(sys._MEIPASS)
 
+        # Self-healing model cache. The old guard ("copy only if the dir is
+        # absent") permanently froze a stale/incomplete copy in place — a
+        # half-populated models/ from an earlier build masked every later
+        # fix, so the embedding model never loaded (zero vectors → useless
+        # "similar profiles"). Now each build stamps bundled_models with a
+        # version sentinel; if the runtime copy is missing or stamped with a
+        # different version, we replace it wholesale.
         _bundled_models = _meipass / "bundled_models"
-        if _bundled_models.exists() and not _MODELS_DIR.exists():
-            _shutil.copytree(str(_bundled_models), str(_MODELS_DIR))
+        if _bundled_models.exists():
+            _stamp_src = _bundled_models / ".bundle_version"
+            _stamp_dst = _MODELS_DIR / ".bundle_version"
+            _src_ver = _stamp_src.read_text().strip() if _stamp_src.is_file() else "1"
+            _dst_ver = _stamp_dst.read_text().strip() if _stamp_dst.is_file() else None
+            if _src_ver != _dst_ver:
+                if _MODELS_DIR.exists():
+                    _shutil.rmtree(str(_MODELS_DIR), ignore_errors=True)
+                _shutil.copytree(str(_bundled_models), str(_MODELS_DIR))
+                print(
+                    f"[run.py] refreshed embedding model cache ({_dst_ver} -> {_src_ver})",
+                    file=sys.stderr,
+                )
 
         # Copy the ENTIRE ollama tree (binary + lib/ dylibs), preserving layout
         # so @rpath resolves. dirs_exist_ok lets it merge into an existing bin/.

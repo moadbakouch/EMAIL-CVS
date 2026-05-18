@@ -39,11 +39,26 @@ _genai_hidden = list(_genai[2]) + list(_genai_lang[2]) + [
     "google.api_core",
 ]
 
+# sentence_transformers imports `from sklearn.metrics import pairwise_distances`
+# at top-level (via .backend -> .util -> .similarity). Without sklearn+scipy
+# bundled, that import raises and vector_service silently disables embeddings
+# (zero vectors -> useless "similar profiles"). collect_all pulls submodules,
+# data and the compiled scipy/sklearn extensions.
+_sklearn = collect_all("sklearn")
+_scipy = collect_all("scipy")
+_joblib = collect_all("joblib")
+_ml_binaries = list(_sklearn[1]) + list(_scipy[1]) + list(_joblib[1])
+_ml_datas = list(_sklearn[0]) + list(_scipy[0]) + list(_joblib[0])
+_ml_hidden = (
+    list(_sklearn[2]) + list(_scipy[2]) + list(_joblib[2])
+    + ["sklearn", "scipy", "joblib", "threadpoolctl", "sklearn.metrics"]
+)
+
 a = Analysis(
     ["run.py"],
     pathex=["."],
-    binaries=_binaries,
-    datas=_datas,
+    binaries=_binaries + _ml_binaries,
+    datas=_datas + _ml_datas,
     hiddenimports=[
         "uvicorn.logging",
         "uvicorn.loops",
@@ -125,7 +140,7 @@ a = Analysis(
         "httpx",
         "httpx._transports",
         "httpx._transports.default",
-    ] + _genai_hidden,
+    ] + _genai_hidden + _ml_hidden,
     excludes=[
         "torch",
         "torchvision",
@@ -133,8 +148,6 @@ a = Analysis(
         "matplotlib",
         "PIL",
         "cv2",
-        "sklearn",
-        "scipy",
         "tensorflow",
         "keras",
         "IPython",

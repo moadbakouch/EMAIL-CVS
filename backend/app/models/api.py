@@ -276,7 +276,15 @@ def _normalize_location(value: Any) -> str | None:
     s = _coerce_str(value)
     if not s:
         return None
-    segments = [seg.strip() for seg in _clean_text(s).split(",") if seg.strip()]
+    # Split on commas AND " - " separators. _clean_text already turned every
+    # en/em-dash into "-", so "Casablanca – Maroc" arrives as "Casablanca -
+    # Maroc"; we must split that too (spaces required, so hyphenated city
+    # names like "Aix-en-Provence" stay intact).
+    segments = [
+        seg.strip()
+        for seg in re.split(r"\s*,\s*|\s+-\s+", _clean_text(s))
+        if seg.strip()
+    ]
     if not segments:
         return None
     country = None

@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import zlib
 from pathlib import Path
 
 import httpx
@@ -116,10 +117,30 @@ _OLLAMA_DARWIN_URL = "https://github.com/ollama/ollama/releases/latest/download/
 
 def _extract_ollama_tgz(archive: str, dest_dir: Path) -> None:
     dest_dir.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(archive, "r:gz") as tar:
-        # filter="data" (Python 3.9.17+/3.11.4+) blocks path traversal and
-        # strips unsafe members — the archive is flat, no leading directory.
-        tar.extractall(dest_dir, filter="data")
+    with open(archive, "rb") as fh:
+        head = fh.read(8)
+    # A 404 / rate-limit / redirect page is HTML/JSON, not an archive. Surface
+    # that clearly instead of the cryptic "incorrect header check".
+    if head[:1] in (b"<", b"{") or head[:14].lower().startswith(b"<!doctype html"):
+        raise RuntimeError(
+            "Le téléchargement n'est pas une archive Ollama "
+            f"(réponse inattendue du serveur, débute par {head[:8]!r})."
+        )
+    # "r:*" auto-detects compression (gzip, xz, bz2) AND plain tar. Its gzip
+    # path catches OSError/EOFError but NOT zlib.error, so a truncated /
+    # corrupt download (valid 1f8b header, broken stream — common on slow or
+    # flaky links) leaks the raw "Error -3 ... incorrect header check".
+    # Catch it and report something the user can act on.
+    try:
+        with tarfile.open(archive, "r:*") as tar:
+            # filter="data" (3.9.17+/3.11.4+) blocks path traversal and
+            # strips unsafe members — the archive is flat, no leading dir.
+            tar.extractall(dest_dir, filter="data")
+    except (tarfile.TarError, zlib.error, EOFError, OSError) as exc:
+        raise RuntimeError(
+            "Archive Ollama illisible (téléchargement incomplet ou corrompu). "
+            f"Réessayez. [{type(exc).__name__}: {exc}]"
+        ) from exc
     binary = dest_dir / "ollama"
     if not binary.is_file():
         raise RuntimeError("archive did not contain an 'ollama' binary")
@@ -135,6 +156,18 @@ async def download_ollama() -> StreamingResponse:
         dest_dir = _DATA_DIR / "bin"
         dest_dir.mkdir(parents=True, exist_ok=True)
         tmp_path: str | None = None
+
+        # Seamless path: the packaged app already ships Ollama (run.py copies
+        # the bundled binary + its dylibs into DATA_DIR/bin on boot). If a
+        # usable one is already present, there is nothing to download — a
+        # 133 MB fetch on a slow/flaky link is exactly what was failing.
+        existing = _find_ollama_binary()
+        if existing is not None:
+            logger.info("Ollama already present at %s — skipping download", existing)
+            yield f"data: {json.dumps({'progress': 100})}\n\n"
+            yield f"data: {json.dumps({'done': True})}\n\n"
+            return
+
         try:
             with tempfile.NamedTemporaryFile(
                 suffix=".tgz", dir=str(dest_dir), delete=False
@@ -146,7 +179,11 @@ async def download_ollama() -> StreamingResponse:
                         total = int(resp.headers.get("content-length", 0))
                         received = 0
                         last_pct = -1
-                        async for chunk in resp.aiter_bytes(65536):
+                        # aiter_raw(): write the bytes exactly as sent (like
+                        # curl). aiter_bytes() would transparently decode
+                        # Content-Encoding, corrupting the .tgz so tarfile
+                        # fails with "incorrect header check".
+                        async for chunk in resp.aiter_raw(65536):
                             tmp.write(chunk)
                             received += len(chunk)
                             if total:
@@ -156,10 +193,19 @@ async def download_ollama() -> StreamingResponse:
                                     yield f"data: {json.dumps({'progress': pct})}\n\n"
                                     await asyncio.sleep(0)
 
+            # Refuse to extract a short read — that is what produced the raw
+            # zlib "incorrect header check" on truncated downloads.
+            if total and received < total:
+                raise RuntimeError(
+                    f"Téléchargement incomplet ({received}/{total} octets) — "
+                    "connexion interrompue. Réessayez."
+                )
+
             yield f"data: {json.dumps({'status': 'Extraction…'})}\n\n"
             await asyncio.to_thread(_extract_ollama_tgz, tmp_path, dest_dir)
             yield f"data: {json.dumps({'done': True})}\n\n"
         except Exception as exc:
+            logger.exception("Ollama download/extract failed")
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
         finally:
             if tmp_path and os.path.exists(tmp_path):

@@ -7,7 +7,7 @@ from pathlib import Path
 import fitz
 
 from app.config import get_settings
-from app.utils.text import count_cv_keywords, trim_to_words
+from app.utils.text import cv_signal_score, trim_to_words
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -74,12 +74,27 @@ def move_to_rejected(file_path: Path) -> Path:
     return destination
 
 
-def assert_cv_like_pdf(file_path: Path) -> None:
-    # Scan the whole document, not just page 1: keyword-dense sections
-    # (Expérience, Compétences) often start on page 2, and student CVs are
-    # short. Threshold of 2 still blocks non-CV PDFs (invoices, contracts).
+def classify_pdf(file_path: Path) -> tuple[str, str]:
+    """Decide whether a PDF is a CV. Returns ``(verdict, full_text)``.
+
+    The text (incl. any OCR) is returned so the caller does not extract
+    twice. Verdict:
+
+    - ``"accept"``   — strong CV signals; index it.
+    - ``"reject"``   — substantial readable text with zero CV signals
+      (invoice, contract, letter). Hard-rejected here.
+    - ``"uncertain"``— sparse / borderline (image-only, very short, unusual
+      layout). The LLM is the better classifier for these, so we let
+      extraction run and only reject afterwards if it yields nothing
+      CV-like. This rescues real CVs the old keyword gate wrongly dropped.
+    """
     full_text = extract_full_text(file_path)
-    keyword_count = count_cv_keywords(full_text)
-    if keyword_count < 2:
+    score = cv_signal_score(full_text)
+    word_count = len(full_text.split())
+
+    if score >= 4:
+        return "accept", full_text
+    if word_count >= 60 and score == 0:
         move_to_rejected(file_path)
-        raise RejectedDocument(f"PDF failed CV keyword gate: {file_path.name}")
+        raise RejectedDocument(f"PDF has no CV signals: {file_path.name}")
+    return "uncertain", full_text

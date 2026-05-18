@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.database.database import init_db
+from app.database.database import SessionLocal, init_db
 from app.routes.auth import router as auth_router
 from app.routes.candidates import router as candidates_router
 from app.routes.collections import router as collections_router
@@ -36,10 +36,27 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     init_db()
     ensure_vector_table()
 
+    # One-time-per-startup, idempotent: make the existing list consistent
+    # with the current name/location canonicalization rules.
+    from app.services.candidate_service import backfill_candidate_normalization
+
+    with SessionLocal() as _db:
+        await asyncio.to_thread(backfill_candidate_normalization, _db)
+
     queue: asyncio.Queue[Path] = asyncio.Queue()
-    # Load embedding model in background so uvicorn accepts connections immediately
+
+    async def _load_model_then_reembed() -> None:
+        # Load the embedding model off the event loop, then rebuild every
+        # candidate vector (old ones were zeros while the model was broken,
+        # and the profile-blob format changed). Background so uvicorn accepts
+        # connections immediately.
+        from app.services.vector_service import reembed_all_candidates
+
+        await asyncio.to_thread(get_embedding_model)
+        await asyncio.to_thread(reembed_all_candidates)
+
     tasks: list[asyncio.Task[None]] = [
-        asyncio.create_task(asyncio.to_thread(get_embedding_model)),
+        asyncio.create_task(_load_model_then_reembed()),
         asyncio.create_task(resume_worker(queue)),
     ]
     watcher: WatcherRuntime | None = None

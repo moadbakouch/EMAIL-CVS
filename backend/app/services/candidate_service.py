@@ -8,10 +8,19 @@ from pathlib import Path
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models.api import CandidateExtract
+from app.models.api import (
+    CandidateExtract,
+    _coerce_str,
+    _normalize_location,
+    _normalize_name,
+)
 from app.models.schema import Candidate, CandidateNote, Collection, Skill, Tag, WorkHistory
 from app.services.llm_service import extract_candidate
-from app.services.pdf_service import RejectedDocument, assert_cv_like_pdf, extract_full_text
+from app.services.pdf_service import (
+    RejectedDocument,
+    classify_pdf,
+    move_to_rejected,
+)
 from app.services.skill_aliases import canonicalize_skill
 from app.services.vector_service import (
     get_embedding_model,
@@ -173,6 +182,88 @@ def create_candidate_from_extract(
     return candidate
 
 
+_SENIORITY_FR = {
+    "junior": "Junior", "jr": "Junior", "entry": "Junior", "débutant": "Junior",
+    "debutant": "Junior", "stagiaire": "Junior", "intern": "Junior",
+    "mid": "Mid", "medior": "Mid", "intermediate": "Mid",
+    "intermédiaire": "Mid", "intermediaire": "Mid", "confirmé": "Mid",
+    "confirme": "Mid",
+    "senior": "Senior", "sr": "Senior", "expérimenté": "Senior",
+    "experimente": "Senior",
+    "lead": "Lead", "principal": "Lead", "staff": "Lead",
+    "manager": "Lead", "head": "Lead",
+}
+
+
+def _normalize_seniority(value: str | None) -> str | None:
+    s = _coerce_str(value)
+    if not s:
+        return None
+    return _SENIORITY_FR.get(s.lower().strip(), s)
+
+
+def backfill_candidate_normalization(db: Session) -> int:
+    """Re-run name/location canonicalization over every existing candidate.
+
+    Extraction-time normalization only touches *new* rows, so candidates
+    imported before a normalizer change (or under an older rule) stay
+    inconsistent — e.g. "Casablanca, Morocco" / "CASABLANCA, Morocco" /
+    "Casablanca - Maroc" all coexist. The normalizers are idempotent, so
+    running this on every startup only rewrites rows that actually differ
+    and is a no-op once the list is consistent. Returns rows changed.
+    """
+    changed = 0
+    for cand in db.scalars(select(Candidate)).all():
+        dirty = False
+        new_first = _normalize_name(cand.first_name)
+        new_last = _normalize_name(cand.last_name)
+        new_loc = _normalize_location(cand.location)
+        new_email = cand.email.lower() if cand.email else cand.email
+        new_seniority = _normalize_seniority(cand.seniority_level)
+        new_role = _coerce_str(cand.role_category)
+        if (
+            new_first != cand.first_name
+            or new_last != cand.last_name
+            or new_loc != cand.location
+            or new_email != cand.email
+            or new_seniority != cand.seniority_level
+            or new_role != cand.role_category
+        ):
+            cand.first_name = new_first
+            cand.last_name = new_last
+            cand.location = new_loc
+            cand.email = new_email
+            cand.seniority_level = new_seniority
+            cand.role_category = new_role
+            dirty = True
+        # Poste column = work_history[0].job_title; clean dashes/whitespace on
+        # every role so the same title renders identically across rows.
+        for wh in cand.work_history:
+            clean_title = _coerce_str(wh.job_title)
+            clean_company = _coerce_str(wh.company_name)
+            if clean_title != wh.job_title or clean_company != wh.company_name:
+                wh.job_title = clean_title
+                wh.company_name = clean_company
+                dirty = True
+        if dirty:
+            changed += 1
+    if changed:
+        db.commit()
+        logger.info("Backfill normalized %d candidate(s)", changed)
+    return changed
+
+
+def _extract_is_not_cv(extract: CandidateExtract) -> bool:
+    """True when the LLM extracted nothing that identifies a person/CV."""
+    return not (
+        extract.first_name
+        or extract.last_name
+        or extract.email
+        or extract.work_history
+        or extract.skills
+    )
+
+
 def process_resume_file(db: Session, file_path: Path) -> Candidate | None:
     if not file_path.exists() or file_path.suffix.lower() != ".pdf":
         return None
@@ -187,9 +278,16 @@ def process_resume_file(db: Session, file_path: Path) -> Candidate | None:
         logger.info("Skipping %s — candidate already exists for this file", file_path.name)
         return None
     try:
-        assert_cv_like_pdf(file_path)
-        resume_text = extract_full_text(file_path)
+        verdict, resume_text = classify_pdf(file_path)
         extract = extract_candidate(resume_text)
+        # For borderline PDFs the LLM is the arbiter: if it found no name,
+        # no email, no jobs and no skills, it isn't a CV — reject it now so
+        # it doesn't pollute the list with an empty row.
+        if verdict == "uncertain" and _extract_is_not_cv(extract):
+            move_to_rejected(file_path)
+            raise RejectedDocument(
+                f"LLM found no CV content: {file_path.name}"
+            )
         return create_candidate_from_extract(db, extract, file_path, resume_text=resume_text)
     except RejectedDocument:
         # Terminal: file is moved to rejected_pdfs/. Safe to mark as ingested.
