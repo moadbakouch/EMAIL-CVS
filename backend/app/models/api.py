@@ -303,6 +303,85 @@ def _normalize_location(value: Any) -> str | None:
     return f"{city}, {country}" if country else city
 
 
+# Longest-match country calling codes (covers this dataset's region: Morocco
+# / France / Maghreb / EU / Gulf). Used only to split CC from the national
+# part for readable grouping — not exhaustive, just deterministic.
+_PHONE_CC = (
+    "212", "213", "216", "218", "351", "352", "353", "971", "966", "974",
+    "1", "7", "20", "27", "30", "31", "32", "33", "34", "39", "40", "41",
+    "43", "44", "45", "46", "47", "48", "49",
+)
+
+
+def _group_pairs(digits: str) -> str:
+    return " ".join(digits[i : i + 2] for i in range(0, len(digits), 2))
+
+
+# Canonical French country name (as produced by _normalize_location) -> calling
+# code. Lets a local "06…" be promoted to "+212 6…" using the candidate's own
+# location, so the local and international forms of one number unify.
+_COUNTRY_CC = {
+    "Maroc": "212", "France": "33", "Tunisie": "216", "Algérie": "213",
+    "Belgique": "32", "Suisse": "41", "Espagne": "34", "Allemagne": "49",
+    "Italie": "39", "Portugal": "351", "Pays-Bas": "31",
+    "Royaume-Uni": "44", "Canada": "1", "États-Unis": "1",
+    "Sénégal": "221", "Côte d'Ivoire": "225", "Égypte": "20",
+    "Irlande": "353", "Luxembourg": "352", "Suède": "46", "Norvège": "47",
+    "Danemark": "45", "Pologne": "48", "Turquie": "90", "Inde": "91",
+    "Chine": "86", "Japon": "81", "Brésil": "55", "Mexique": "52",
+    "Australie": "61", "Qatar": "974", "Arabie Saoudite": "966",
+    "Émirats Arabes Unis": "971",
+}
+
+
+def _cc_from_location(location: Any) -> str | None:
+    """Calling code from a normalized "City, Pays" (or bare "Pays") string."""
+    if not location or not isinstance(location, str):
+        return None
+    country = location.split(",")[-1].strip()
+    return _COUNTRY_CC.get(country)
+
+
+def _normalize_phone(value: Any, location: Any = None) -> str | None:
+    """Canonicalize a phone so the same number always renders identically.
+
+    Input is noisy ("(+212) 6-12.34 56 78", "00 33 6 12 34 56 78",
+    "0612345678"). Output:
+      - international       -> "+CC N NN NN NN NN" (00 -> +, CC via _PHONE_CC)
+      - local + known loc   -> promoted to "+CC …" using the candidate's
+                               country (so local & intl forms of one number
+                               unify, e.g. "06…" + Maroc -> "+212 6…")
+      - local, unknown loc  -> "0N NN NN NN NN"
+    Consistency is the goal, not perfect E.164 (no phone lib is bundled).
+    """
+    s = _coerce_str(value)
+    if not s:
+        return None
+    # A "+" anywhere means international ("(+212)…", "tel: +212…"); so does a
+    # leading 00 trunk. Without either, treat as a local number.
+    intl = "+" in s or re.match(r"^\D*00\d", s) is not None
+    digits = re.sub(r"\D", "", s)
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if not digits or len(digits) < 6:
+        return None
+    if intl:
+        for cc in sorted(_PHONE_CC, key=len, reverse=True):
+            if digits.startswith(cc) and len(digits) > len(cc):
+                rest = digits[len(cc) :]
+                # Drop a trunk 0 right after the country code (e.g. +33 06…).
+                rest = rest.lstrip("0") or rest
+                return f"+{cc} {rest[:1]} {_group_pairs(rest[1:])}".strip()
+        return f"+{_group_pairs(digits)}"
+    if digits.startswith("0"):
+        national = digits.lstrip("0") or digits
+        cc = _cc_from_location(location)
+        if cc:
+            return f"+{cc} {national[:1]} {_group_pairs(national[1:])}".strip()
+        return f"{digits[:2]} {_group_pairs(digits[2:])}".strip()
+    return _group_pairs(digits)
+
+
 def _coerce_str(value: Any) -> str | None:
     if value is None:
         return None
@@ -357,6 +436,7 @@ class CandidateExtract(BaseModel):
         out["first_name"] = _normalize_name(out.get("first_name"))
         out["last_name"] = _normalize_name(out.get("last_name"))
         out["location"] = _normalize_location(out.get("location"))
+        out["phone"] = _normalize_phone(out.get("phone"), out.get("location"))
         if out.get("email"):
             out["email"] = out["email"].lower()
 

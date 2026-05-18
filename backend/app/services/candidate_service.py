@@ -13,6 +13,10 @@ from app.models.api import (
     _coerce_str,
     _normalize_location,
     _normalize_name,
+    # aliased: candidate_service has its own dedup-only _normalize_phone
+    # (digit-strip for duplicate matching) defined below — this one is the
+    # display canonicalizer and must not be shadowed by it.
+    _normalize_phone as _canonical_phone,
 )
 from app.models.schema import Candidate, CandidateNote, Collection, Skill, Tag, WorkHistory
 from app.services.llm_service import extract_candidate
@@ -219,6 +223,7 @@ def backfill_candidate_normalization(db: Session) -> int:
         new_last = _normalize_name(cand.last_name)
         new_loc = _normalize_location(cand.location)
         new_email = cand.email.lower() if cand.email else cand.email
+        new_phone = _canonical_phone(cand.phone, new_loc)
         new_seniority = _normalize_seniority(cand.seniority_level)
         new_role = _coerce_str(cand.role_category)
         if (
@@ -226,6 +231,7 @@ def backfill_candidate_normalization(db: Session) -> int:
             or new_last != cand.last_name
             or new_loc != cand.location
             or new_email != cand.email
+            or new_phone != cand.phone
             or new_seniority != cand.seniority_level
             or new_role != cand.role_category
         ):
@@ -233,6 +239,7 @@ def backfill_candidate_normalization(db: Session) -> int:
             cand.last_name = new_last
             cand.location = new_loc
             cand.email = new_email
+            cand.phone = new_phone
             cand.seniority_level = new_seniority
             cand.role_category = new_role
             dirty = True
