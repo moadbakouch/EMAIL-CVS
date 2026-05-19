@@ -17,10 +17,55 @@ export interface Tag {
   colour: string;
 }
 
+export interface SmartRules {
+  skills?: string[];
+  status?: string[];
+  seniority?: string[];
+  role_category?: string[];
+  cv_language?: string[];
+  location_contains?: string[];
+  min_experience?: number;
+  max_experience?: number;
+  has_email?: boolean | null;
+  has_phone?: boolean | null;
+  needs_review?: boolean | null;
+}
+
 export interface Collection {
   id: string;
   name: string;
   created_at: string;
+  kind: "manual" | "smart";
+  rules: SmartRules | null;
+}
+
+export interface SpotlightFacet {
+  value: string;
+  count: number;
+}
+
+export interface SpotlightCandidate {
+  id: string;
+  name: string;
+  title: string;
+  location: string | null;
+  role_category: string | null;
+  snippet: string;
+}
+
+export interface SpotlightResult {
+  candidats: SpotlightCandidate[];
+  postes: SpotlightFacet[];
+  competences: SpotlightFacet[];
+  parcours: SpotlightFacet[];
+}
+
+export interface FacetCounts {
+  total: SpotlightFacet[];
+  postes: SpotlightFacet[];
+  statuts: SpotlightFacet[];
+  seniorites: SpotlightFacet[];
+  competences: SpotlightFacet[];
 }
 
 export interface Candidate {
@@ -53,14 +98,39 @@ export const ROLE_CATEGORIES = [
   "Frontend",
   "Backend",
   "Full-Stack",
+  "Mobile",
+  "Embedded/IoT",
+  "Game Developer",
   "Data Engineer",
   "Data Scientist",
+  "ML Engineer",
+  "AI Engineer",
+  "Data Analyst",
+  "BI Engineer",
   "DevOps",
-  "Mobile",
-  "PM",
-  "Designer",
+  "SRE",
+  "Cloud Engineer",
+  "Software Architect",
+  "Solutions Architect",
+  "Tech Lead",
+  "Engineering Manager",
   "QA",
   "Security",
+  "Database Administrator",
+  "Network Engineer",
+  "System Administrator",
+  "IT Support",
+  "Product Manager",
+  "Product Owner",
+  "Scrum Master",
+  "Project Manager",
+  "Business Analyst",
+  "UX/UI Designer",
+  "Graphic Designer",
+  "IT Consultant",
+  "ERP/SAP Consultant",
+  "CRM Consultant",
+  "Technical Writer",
   "Other",
 ] as const;
 export type RoleCategory = (typeof ROLE_CATEGORIES)[number];

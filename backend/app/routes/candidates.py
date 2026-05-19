@@ -29,13 +29,16 @@ from app.services.candidate_service import (
     apply_profile_synthesis,
     candidates_by_ids,
     delete_candidate,
+    facet_counts,
     get_candidate,
     list_candidates,
     list_skill_names,
+    merge_candidates,
     patch_candidate,
     restore_candidate,
     soft_delete_candidate,
 )
+from app.services import search_service
 from app.services.export_service import build_csv, build_xlsx
 from app.services.llm_service import SYNTHESIS_FIELDS, synthesize_profile
 from app.services.pdf_service import extract_full_text
@@ -167,6 +170,52 @@ def candidates_index(
         total_candidates=total_candidates,
         filtered_candidates=len(candidates),
     )
+
+
+@router.get("/search")
+def candidates_search(
+    q: str = Query(default=""),
+    limit: int = Query(default=20, ge=1, le=50),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Spotlight: grouped candidats / postes / compétences / parcours."""
+    return search_service.search(db, q, limit=limit)
+
+
+@router.get("/facets")
+def candidates_facets(
+    min_experience: float | None = Query(default=None, ge=0),
+    max_experience: float | None = Query(default=None, ge=0),
+    skills: list[str] = Query(default_factory=list),
+    status: list[str] = Query(default_factory=list),
+    tag_ids: list[str] = Query(default_factory=list),
+    collection_id: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    location_contains: list[str] = Query(default_factory=list),
+    seniority: list[str] = Query(default_factory=list),
+    role_category: list[str] = Query(default_factory=list),
+    cv_language: list[str] = Query(default_factory=list),
+    has_email: bool | None = Query(default=None),
+    has_phone: bool | None = Query(default=None),
+    needs_review: bool | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> dict:
+    return facet_counts(db, {
+        "min_experience": min_experience,
+        "max_experience": max_experience,
+        "skills": skills or None,
+        "status": status or None,
+        "tag_ids": tag_ids or None,
+        "collection_id": collection_id,
+        "query": q,
+        "location_contains": location_contains or None,
+        "seniority": seniority or None,
+        "role_category": role_category or None,
+        "cv_language": cv_language or None,
+        "has_email": has_email,
+        "has_phone": has_phone,
+        "needs_review": needs_review,
+    })
 
 
 @router.get("/{candidate_id}", response_model=CandidateRead)
@@ -378,6 +427,11 @@ def add_candidate_to_collection(
     collection = db.get(Collection, collection_id)
     if not candidate or not collection:
         raise HTTPException(status_code=404, detail="Not found")
+    if collection.kind == "smart":
+        raise HTTPException(
+            status_code=400,
+            detail="Un dossier intelligent se remplit automatiquement par ses règles.",
+        )
     if candidate not in collection.members:
         collection.members.append(candidate)
         db.commit()
@@ -393,6 +447,11 @@ def remove_candidate_from_collection(
     collection = db.get(Collection, collection_id)
     if not candidate or not collection:
         raise HTTPException(status_code=404, detail="Not found")
+    if collection.kind == "smart":
+        raise HTTPException(
+            status_code=400,
+            detail="Un dossier intelligent se remplit automatiquement par ses règles.",
+        )
     if candidate in collection.members:
         collection.members.remove(candidate)
         db.commit()
@@ -406,3 +465,16 @@ def similar_candidates(candidate_id: str, db: Session = Depends(get_db)) -> list
         raise HTTPException(status_code=404, detail="Candidate not found.")
     ids = similar_candidate_ids(candidate_id)
     return candidates_by_ids(db, ids)
+
+
+@router.post("/{candidate_id}/merge", response_model=CandidateRead)
+def merge_candidate(
+    candidate_id: str,
+    into: str = Query(..., description="Target candidate id to merge into"),
+    db: Session = Depends(get_db),
+) -> CandidateRead:
+    """Fold the duplicate `candidate_id` into `into` (soft-deletes the dupe)."""
+    target = merge_candidates(db, candidate_id, into)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Candidat introuvable.")
+    return target  # type: ignore[return-value]

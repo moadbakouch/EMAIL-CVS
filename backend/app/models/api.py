@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import calendar
+import json
 import re
 from datetime import date, datetime
 from typing import Any
@@ -8,50 +9,192 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+# Expanded IT/digital "poste" taxonomy. Canonical, English tokens (common in
+# FR IT too); the frontend mirrors this list in types.ts. Order does not
+# matter here — _normalize_role sorts by specificity for the substring pass.
 ROLE_CATEGORIES = (
     "Frontend",
     "Backend",
     "Full-Stack",
+    "Mobile",
+    "Embedded/IoT",
+    "Game Developer",
     "Data Engineer",
     "Data Scientist",
+    "ML Engineer",
+    "AI Engineer",
+    "Data Analyst",
+    "BI Engineer",
     "DevOps",
-    "Mobile",
-    "PM",
-    "Designer",
+    "SRE",
+    "Cloud Engineer",
+    "Software Architect",
+    "Solutions Architect",
+    "Tech Lead",
+    "Engineering Manager",
     "QA",
     "Security",
+    "Database Administrator",
+    "Network Engineer",
+    "System Administrator",
+    "IT Support",
+    "Product Manager",
+    "Product Owner",
+    "Scrum Master",
+    "Project Manager",
+    "Business Analyst",
+    "UX/UI Designer",
+    "Graphic Designer",
+    "IT Consultant",
+    "ERP/SAP Consultant",
+    "CRM Consultant",
+    "Technical Writer",
     "Other",
 )
 
-# lowercase, no punctuation/spaces variants → canonical
+# Lowercased, alnum (accents kept), spaces-collapsed variants → canonical.
+# _normalize_role tries both the spaced key and a space-stripped compact key,
+# so plain compact keys here match "Lead Développeur Full Stack" etc. Cover
+# FR + EN; accents kept (str.isalnum() keeps "é"), unaccented dupes added
+# where common.
 _ROLE_ALIASES: dict[str, str] = {
-    "frontend": "Frontend", "front-end": "Frontend", "front end": "Frontend",
-    "frontenddeveloper": "Frontend", "frontenddev": "Frontend", "ui": "Frontend",
-    "uideveloper": "Frontend", "uiengineer": "Frontend",
-    "backend": "Backend", "back-end": "Backend", "back end": "Backend",
-    "backenddeveloper": "Backend", "backenddev": "Backend", "serverside": "Backend",
-    "fullstack": "Full-Stack", "full-stack": "Full-Stack", "full stack": "Full-Stack",
+    # Frontend
+    "frontend": "Frontend", "front end": "Frontend",
+    "frontenddeveloper": "Frontend", "frontenddev": "Frontend",
+    "developpeurfrontend": "Frontend", "développeurfrontend": "Frontend",
+    "intgrateurweb": "Frontend", "intégrateurweb": "Frontend",
+    "ui": "Frontend", "uideveloper": "Frontend", "uiengineer": "Frontend",
+    # Backend
+    "backend": "Backend", "back end": "Backend",
+    "backenddeveloper": "Backend", "backenddev": "Backend",
+    "developpeurbackend": "Backend", "développeurbackend": "Backend",
+    "serverside": "Backend", "ingenieurlogiciel": "Backend",
+    "ingénieurlogiciel": "Backend", "softwareengineer": "Backend",
+    "softwaredeveloper": "Backend", "developpeur": "Backend",
+    "développeur": "Backend", "apideveloper": "Backend",
+    # Full-Stack
+    "fullstack": "Full-Stack", "full stack": "Full-Stack",
     "fullstackdeveloper": "Full-Stack", "fullstackengineer": "Full-Stack",
-    "dataengineer": "Data Engineer", "data engineer": "Data Engineer",
-    "etldeveloper": "Data Engineer", "etl": "Data Engineer",
-    "dataanalyst": "Data Engineer", "analyticsengineer": "Data Engineer",
-    "datascientist": "Data Scientist", "data scientist": "Data Scientist",
-    "mlengineer": "Data Scientist", "machinelearningengineer": "Data Scientist",
-    "aiengineer": "Data Scientist", "researchscientist": "Data Scientist",
-    "devops": "DevOps", "sre": "DevOps", "sitereliabilityengineer": "DevOps",
-    "platformengineer": "DevOps", "cloudengineer": "DevOps",
+    "developpeurfullstack": "Full-Stack", "développeurfullstack": "Full-Stack",
+    # Mobile
     "mobile": "Mobile", "mobiledeveloper": "Mobile",
-    "iosdeveloper": "Mobile", "ios": "Mobile",
+    "developpeurmobile": "Mobile", "développeurmobile": "Mobile",
+    "iosdeveloper": "Mobile", "ios": "Mobile", "swiftdeveloper": "Mobile",
     "androiddeveloper": "Mobile", "android": "Mobile",
-    "reactnativedeveloper": "Mobile",
-    "pm": "PM", "productmanager": "PM", "product manager": "PM",
-    "productowner": "PM", "po": "PM",
-    "designer": "Designer", "uxdesigner": "Designer", "uidesigner": "Designer",
-    "uxuidesigner": "Designer", "productdesigner": "Designer", "graphicdesigner": "Designer",
-    "qa": "QA", "qaengineer": "QA", "tester": "QA",
+    "reactnativedeveloper": "Mobile", "flutterdeveloper": "Mobile",
+    # Embedded / IoT
+    "embedded": "Embedded/IoT", "embeddeddeveloper": "Embedded/IoT",
+    "embeddedengineer": "Embedded/IoT", "embeddedsoftwareengineer": "Embedded/IoT",
+    "iot": "Embedded/IoT", "firmwareengineer": "Embedded/IoT",
+    "developpeurembarque": "Embedded/IoT", "développeurembarqué": "Embedded/IoT",
+    "ingenieursystemesembarques": "Embedded/IoT",
+    # Game
+    "gamedeveloper": "Game Developer", "gamedev": "Game Developer",
+    "unitydeveloper": "Game Developer", "unrealdeveloper": "Game Developer",
+    "developpeurjeuxvideo": "Game Developer",
+    # Data Engineer
+    "dataengineer": "Data Engineer", "data engineer": "Data Engineer",
+    "ingenieurdata": "Data Engineer", "ingénieurdata": "Data Engineer",
+    "etldeveloper": "Data Engineer", "etl": "Data Engineer",
+    "bigdataengineer": "Data Engineer", "datapipelineengineer": "Data Engineer",
+    # Data Scientist
+    "datascientist": "Data Scientist", "data scientist": "Data Scientist",
+    "researchscientist": "Data Scientist", "statisticien": "Data Scientist",
+    # ML / AI
+    "mlengineer": "ML Engineer", "machinelearningengineer": "ML Engineer",
+    "ingenieurml": "ML Engineer", "ingénieurml": "ML Engineer",
+    "mlopsengineer": "ML Engineer",
+    "aiengineer": "AI Engineer", "artificialintelligenceengineer": "AI Engineer",
+    "ingenieurintelligenceartificielle": "AI Engineer",
+    "llmengineer": "AI Engineer", "genaiengineer": "AI Engineer",
+    # Data / BI Analyst
+    "dataanalyst": "Data Analyst", "analystededonnees": "Data Analyst",
+    "analystededonnées": "Data Analyst", "analytiquedonnees": "Data Analyst",
+    "bianalyst": "BI Engineer", "biengineer": "BI Engineer",
+    "businessintelligence": "BI Engineer", "consultantbi": "BI Engineer",
+    "developpeurbi": "BI Engineer", "powerbideveloper": "BI Engineer",
+    # DevOps / SRE / Cloud / Platform
+    "devops": "DevOps", "devopsengineer": "DevOps",
+    "ingenieurdevops": "DevOps", "ingénieurdevops": "DevOps",
+    "platformengineer": "DevOps",
+    "sre": "SRE", "sitereliabilityengineer": "SRE",
+    "cloudengineer": "Cloud Engineer", "cloudarchitect": "Solutions Architect",
+    "ingenieurcloud": "Cloud Engineer", "ingénieurcloud": "Cloud Engineer",
+    "awsengineer": "Cloud Engineer", "azureengineer": "Cloud Engineer",
+    # Architecture / leadership
+    "softwarearchitect": "Software Architect",
+    "architectelogiciel": "Software Architect",
+    "architecte": "Software Architect", "technicalarchitect": "Software Architect",
+    "solutionsarchitect": "Solutions Architect",
+    "solutionarchitect": "Solutions Architect",
+    "architectesolution": "Solutions Architect",
+    "architectesolutions": "Solutions Architect",
+    "enterprisearchitect": "Solutions Architect",
+    "techlead": "Tech Lead", "leaddeveloper": "Tech Lead",
+    "leaddev": "Tech Lead", "leadtechnique": "Tech Lead",
+    "engineeringmanager": "Engineering Manager",
+    "managementtechnique": "Engineering Manager",
+    "responsabletechnique": "Engineering Manager",
+    "cto": "Engineering Manager",
+    # QA
+    "qa": "QA", "qaengineer": "QA", "tester": "QA", "testeur": "QA",
     "testautomation": "QA", "automationengineer": "QA",
+    "qatester": "QA", "testqa": "QA", "ingenieurtest": "QA",
+    "ingénieurtest": "QA", "qualityassurance": "QA",
+    # Security
     "security": "Security", "securityengineer": "Security", "appsec": "Security",
-    "infosec": "Security", "cybersecurity": "Security", "securityanalyst": "Security",
+    "infosec": "Security", "cybersecurity": "Security",
+    "cybersecurite": "Security", "cybersécurité": "Security",
+    "securityanalyst": "Security", "pentester": "Security",
+    "ingenieursecurite": "Security", "ingénieursécurité": "Security",
+    "soc analyst": "Security", "rssi": "Security",
+    # Infra / sysadmin / DBA / network
+    "dba": "Database Administrator",
+    "databaseadministrator": "Database Administrator",
+    "administrateurbasededonnees": "Database Administrator",
+    "administrateurbdd": "Database Administrator",
+    "networkengineer": "Network Engineer",
+    "ingenieurreseau": "Network Engineer", "ingénieurréseau": "Network Engineer",
+    "administrateurreseau": "Network Engineer",
+    "systemadministrator": "System Administrator", "sysadmin": "System Administrator",
+    "administrateursysteme": "System Administrator",
+    "administrateursystème": "System Administrator",
+    "administrateursystemes": "System Administrator",
+    "itsupport": "IT Support", "supporttechnique": "IT Support",
+    "technicieninformatique": "IT Support", "helpdesk": "IT Support",
+    "supportinformatique": "IT Support", "technicien support": "IT Support",
+    # Product / project / agile
+    "productmanager": "Product Manager", "product manager": "Product Manager",
+    "chefdeproduit": "Product Manager", "pm": "Product Manager",
+    "productowner": "Product Owner", "po": "Product Owner",
+    "scrummaster": "Scrum Master", "agilecoach": "Scrum Master",
+    "projectmanager": "Project Manager", "chefdeprojet": "Project Manager",
+    "cheffedeprojet": "Project Manager", "chefdeprojetit": "Project Manager",
+    "directeurdeprojet": "Project Manager", "pmo": "Project Manager",
+    "businessanalyst": "Business Analyst", "analystefonctionnel": "Business Analyst",
+    "analystemetier": "Business Analyst", "analystemétier": "Business Analyst",
+    "maitrisedouvrage": "Business Analyst", "moa": "Business Analyst",
+    # Design
+    "designer": "UX/UI Designer", "uxdesigner": "UX/UI Designer",
+    "uidesigner": "UX/UI Designer", "uxuidesigner": "UX/UI Designer",
+    "productdesigner": "UX/UI Designer", "uxui": "UX/UI Designer",
+    "uxresearcher": "UX/UI Designer",
+    "graphicdesigner": "Graphic Designer", "graphiste": "Graphic Designer",
+    "directeurartistique": "Graphic Designer", "motiondesigner": "Graphic Designer",
+    # Consulting / functional
+    "itconsultant": "IT Consultant", "consultantit": "IT Consultant",
+    "consultanttechnique": "IT Consultant", "consultant": "IT Consultant",
+    "consultantinformatique": "IT Consultant",
+    "sapconsultant": "ERP/SAP Consultant", "consultantsap": "ERP/SAP Consultant",
+    "erpconsultant": "ERP/SAP Consultant", "consultanterp": "ERP/SAP Consultant",
+    "consultantoracle": "ERP/SAP Consultant",
+    "crmconsultant": "CRM Consultant", "consultantcrm": "CRM Consultant",
+    "salesforceconsultant": "CRM Consultant",
+    "salesforcedeveloper": "CRM Consultant",
+    "dynamicsconsultant": "CRM Consultant",
+    # Docs
+    "technicalwriter": "Technical Writer", "redacteurtechnique": "Technical Writer",
+    "rédacteurtechnique": "Technical Writer", "documentaliste": "Technical Writer",
 }
 
 
@@ -451,7 +594,9 @@ class CandidateExtract(BaseModel):
         elif yoe is not None and not isinstance(yoe, (int, float)):
             out["years_of_experience"] = None
 
-        # skills: must be list[str]; handle null, comma-string, list of dicts
+        # skills: must be list[str]; handle null, comma-string, list of dicts.
+        # Canonicalization/dedup happens later in candidate_service via
+        # _split_skill + _clean_skill_name (skill_aliases.canonicalize_skill).
         raw_skills = out.get("skills")
         if isinstance(raw_skills, str):
             out["skills"] = [s.strip() for s in raw_skills.split(",") if s.strip()]
@@ -517,10 +662,30 @@ class CollectionRead(BaseModel):
     id: str
     name: str
     created_at: datetime
+    kind: str = "manual"
+    rules: dict | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _parse_rules(cls, data: Any) -> Any:
+        # ORM stores `rules` as a JSON string; expose it as an object.
+        raw = getattr(data, "rules", None)
+        if isinstance(raw, str):
+            try:
+                parsed = json.loads(raw) if raw else None
+            except (ValueError, TypeError):
+                parsed = None
+            return {
+                "id": data.id, "name": data.name, "created_at": data.created_at,
+                "kind": getattr(data, "kind", "manual"), "rules": parsed,
+            }
+        return data
 
 
 class CollectionCreate(BaseModel):
     name: str
+    kind: str = "manual"
+    rules: dict | None = None
 
 
 class CandidateRead(BaseModel):

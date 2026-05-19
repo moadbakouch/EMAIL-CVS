@@ -133,6 +133,11 @@ class Collection(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uuid_string)
     name: Mapped[str] = mapped_column(String, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    # "manual" = explicit M2M membership (collection_members).
+    # "smart"  = membership computed from `rules` (JSON string of filter
+    #            kwargs); collection_members is ignored for smart folders.
+    kind: Mapped[str] = mapped_column(String, nullable=False, default="manual")
+    rules: Mapped[str | None] = mapped_column(String, nullable=True)
 
     members: Mapped[list[Candidate]] = relationship(
         secondary=collection_members,

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -18,7 +20,12 @@ def list_collections(db: Session = Depends(get_db)) -> list[Collection]:
 
 @router.post("", response_model=CollectionRead, status_code=201)
 def create_collection(payload: CollectionCreate, db: Session = Depends(get_db)) -> Collection:
-    collection = Collection(name=payload.name)
+    kind = "smart" if payload.kind == "smart" else "manual"
+    collection = Collection(
+        name=payload.name,
+        kind=kind,
+        rules=json.dumps(payload.rules) if (kind == "smart" and payload.rules) else None,
+    )
     db.add(collection)
     db.commit()
     db.refresh(collection)
@@ -33,6 +40,9 @@ def update_collection(
     if not collection:
         raise HTTPException(status_code=404, detail="Collection not found")
     collection.name = payload.name
+    # A smart folder's rules can be re-saved; kind is immutable after create.
+    if collection.kind == "smart" and payload.rules is not None:
+        collection.rules = json.dumps(payload.rules)
     db.commit()
     db.refresh(collection)
     return collection

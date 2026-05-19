@@ -1,5 +1,5 @@
 import axios from "axios";
-import type { Candidate, CandidateFilters, CandidateListResponse, CandidateNote, Collection, HealthResponse, MatchResponse, ProcessingStatus, SetupStatus, Tag, UserSettings } from "./types";
+import type { Candidate, CandidateFilters, CandidateListResponse, CandidateNote, Collection, FacetCounts, HealthResponse, MatchResponse, ProcessingStatus, SetupStatus, SmartRules, SpotlightResult, Tag, UserSettings } from "./types";
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
@@ -318,8 +318,69 @@ export async function createCollection(name: string): Promise<Collection> {
   return response.data;
 }
 
+export async function createSmartCollection(name: string, rules: SmartRules): Promise<Collection> {
+  const response = await api.post<Collection>("/api/collections", {
+    name,
+    kind: "smart",
+    rules,
+  });
+  return response.data;
+}
+
+export async function updateSmartCollectionRules(
+  collectionId: string,
+  name: string,
+  rules: SmartRules,
+): Promise<Collection> {
+  const response = await api.patch<Collection>(`/api/collections/${collectionId}`, {
+    name,
+    rules,
+  });
+  return response.data;
+}
+
 export async function deleteCollection(collectionId: string): Promise<void> {
   await api.delete(`/api/collections/${collectionId}`);
+}
+
+// Spotlight search + facets + merge
+export async function spotlightSearch(q: string, limit = 20): Promise<SpotlightResult> {
+  const response = await api.get<SpotlightResult>("/api/candidates/search", {
+    params: { q, limit },
+  });
+  return response.data;
+}
+
+export async function fetchFacets(filters: CandidateFilters, searchQuery?: string): Promise<FacetCounts> {
+  const response = await api.get<FacetCounts>("/api/candidates/facets", {
+    params: {
+      min_experience: filters.minExperience > 0 ? filters.minExperience : undefined,
+      max_experience: filters.maxExperience < 30 ? filters.maxExperience : undefined,
+      skills: filters.selectedSkills,
+      status: filters.selectedStatuses,
+      tag_ids: filters.selectedTagIds,
+      collection_id: filters.collectionId ?? undefined,
+      q: searchQuery?.trim() || undefined,
+      location_contains: filters.locationContains,
+      seniority: filters.selectedSeniorities,
+      role_category: filters.selectedRoles,
+      cv_language: filters.selectedLanguages,
+      has_email: filters.hasEmail ?? undefined,
+      has_phone: filters.hasPhone ?? undefined,
+      needs_review: filters.needsReviewOnly ?? undefined,
+    },
+    paramsSerializer: { indexes: null },
+  });
+  return response.data;
+}
+
+export async function mergeCandidate(sourceId: string, intoId: string): Promise<Candidate> {
+  const response = await api.post<Candidate>(
+    `/api/candidates/${sourceId}/merge`,
+    null,
+    { params: { into: intoId } },
+  );
+  return response.data;
 }
 
 // Settings / Auth

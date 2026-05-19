@@ -3,6 +3,7 @@ import {
   addCandidateToCollection,
   addTagToCandidate,
   createCollection as apiCreateCollection,
+  createSmartCollection as apiCreateSmartCollection,
   createTag as apiCreateTag,
   deleteCandidate as apiDeleteCandidate,
   deleteCollection as apiDeleteCollection,
@@ -10,16 +11,34 @@ import {
   exportCandidates as apiExport,
   fetchCandidates,
   fetchCollections as apiFetchCollections,
+  fetchFacets as apiFetchFacets,
   fetchSimilarCandidates,
   fetchTags as apiFetchTags,
   matchJD,
+  mergeCandidate as apiMergeCandidate,
   patchCandidate as apiPatch,
   purgeCandidate as apiPurgeCandidate,
   removeCandidateFromCollection,
   removeTagFromCandidate,
   restoreCandidate as apiRestoreCandidate,
 } from "../lib/api";
-import type { Candidate, CandidateFilters, Collection, Tag } from "../lib/types";
+import type { Candidate, CandidateFilters, Collection, FacetCounts, SmartRules, Tag } from "../lib/types";
+
+function rulesFromFilters(f: CandidateFilters): SmartRules {
+  const r: SmartRules = {};
+  if (f.selectedSkills.length) r.skills = f.selectedSkills;
+  if (f.selectedStatuses.length) r.status = f.selectedStatuses;
+  if (f.selectedSeniorities.length) r.seniority = f.selectedSeniorities;
+  if (f.selectedRoles.length) r.role_category = f.selectedRoles;
+  if (f.selectedLanguages.length) r.cv_language = f.selectedLanguages;
+  if (f.locationContains.length) r.location_contains = f.locationContains;
+  if (f.minExperience > 0) r.min_experience = f.minExperience;
+  if (f.maxExperience < 30) r.max_experience = f.maxExperience;
+  if (f.hasEmail !== null) r.has_email = f.hasEmail;
+  if (f.hasPhone !== null) r.has_phone = f.hasPhone;
+  if (f.needsReviewOnly !== null) r.needs_review = f.needsReviewOnly;
+  return r;
+}
 
 export type ViewMode = "list" | "profile";
 
@@ -29,6 +48,7 @@ interface CandidateState {
   skills: string[];
   allTags: Tag[];
   allCollections: Collection[];
+  facets: FacetCounts | null;
   filters: CandidateFilters;
   searchQuery: string;
   selectedCandidateId: string | null;
@@ -44,6 +64,8 @@ interface CandidateState {
   error: string | null;
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
+  duplicatesOpen: boolean;
+  setDuplicatesOpen: (open: boolean) => void;
 
   fetchCandidates: () => Promise<void>;
   fetchTags: () => Promise<void>;
@@ -93,7 +115,10 @@ interface CandidateState {
   createTag: (name: string, colour: string) => Promise<Tag>;
   deleteTag: (tagId: string) => Promise<void>;
   createCollection: (name: string) => Promise<Collection>;
+  createSmartFolder: (name: string) => Promise<Collection>;
   deleteCollection: (collectionId: string) => Promise<void>;
+  mergeCandidate: (sourceId: string, intoId: string) => Promise<void>;
+  fetchFacets: () => Promise<void>;
   exportCurrent: () => Promise<void>;
 }
 
@@ -129,6 +154,7 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
   skills: [],
   allTags: [],
   allCollections: [],
+  facets: null,
   filters: { ...DEFAULT_FILTERS },
   searchQuery: "",
   selectedCandidateId: null,
@@ -140,6 +166,8 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
   error: null,
   settingsOpen: false,
   setSettingsOpen: (open) => set({ settingsOpen: open }),
+  duplicatesOpen: false,
+  setDuplicatesOpen: (open) => set({ duplicatesOpen: open }),
   trashView: false,
 
   setTrashView: (on) => {
@@ -192,8 +220,23 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
               : null,
         };
       });
+      void get().fetchFacets();
     } catch (error) {
       set({ loading: false, error: error instanceof Error ? error.message : "Unable to fetch candidates." });
+    }
+  },
+
+  fetchFacets: async () => {
+    const { filters, searchQuery, trashView } = get();
+    if (trashView) {
+      set({ facets: null });
+      return;
+    }
+    try {
+      const facets = await apiFetchFacets(filters, searchQuery);
+      set({ facets });
+    } catch (err) {
+      console.warn("Failed to fetch facets:", err);
     }
   },
 
@@ -578,6 +621,25 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
     const col = await apiCreateCollection(name);
     set((state) => ({ allCollections: [...state.allCollections, col].sort((a, b) => a.name.localeCompare(b.name)) }));
     return col;
+  },
+
+  createSmartFolder: async (name) => {
+    const col = await apiCreateSmartCollection(name, rulesFromFilters(get().filters));
+    set((state) => ({ allCollections: [...state.allCollections, col].sort((a, b) => a.name.localeCompare(b.name)) }));
+    return col;
+  },
+
+  mergeCandidate: async (sourceId, intoId) => {
+    const target = await apiMergeCandidate(sourceId, intoId);
+    set((state) => ({
+      candidates: state.candidates
+        .filter((c) => c.id !== sourceId)
+        .map((c) => (c.id === target.id ? target : c)),
+      selectedIds: state.selectedIds.filter((id) => id !== sourceId),
+      selectedCandidateId:
+        state.selectedCandidateId === sourceId ? target.id : state.selectedCandidateId,
+    }));
+    void get().fetchCandidates();
   },
 
   deleteCollection: async (collectionId) => {

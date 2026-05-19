@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { CandidateTable } from "./components/CandidateTable";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConsultantProfile } from "./components/ConsultantProfile";
+import { DuplicatesView } from "./components/DuplicatesView";
 import { HealthOverlay } from "./components/HealthOverlay";
 import { PreviewPane } from "./components/PreviewPane";
 import { SetupScreen } from "./components/SetupScreen";
@@ -374,6 +375,7 @@ export default function App() {
       )}
 
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
+      <DuplicatesView />
     </div>
   );
 }

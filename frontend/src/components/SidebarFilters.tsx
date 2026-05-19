@@ -20,6 +20,7 @@ import {
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
   Tag as TagIcon,
   Trash2,
   Upload,
@@ -73,6 +74,43 @@ export function SidebarFilters({ resumesDir }: SidebarFiltersProps) {
   const resetFilters = useCandidateStore((s) => s.resetFilters);
   const deleteCollection = useCandidateStore((s) => s.deleteCollection);
   const deleteTag = useCandidateStore((s) => s.deleteTag);
+  const facets = useCandidateStore((s) => s.facets);
+  const createSmartFolder = useCandidateStore((s) => s.createSmartFolder);
+  const setDuplicatesOpen = useCandidateStore((s) => s.setDuplicatesOpen);
+
+  const posteCounts = useMemo(
+    () => Object.fromEntries((facets?.postes ?? []).map((f) => [f.value, f.count])),
+    [facets],
+  );
+  const statutCounts = useMemo(
+    () => Object.fromEntries((facets?.statuts ?? []).map((f) => [f.value, f.count])),
+    [facets],
+  );
+  const skillCounts = useMemo(
+    () => Object.fromEntries((facets?.competences ?? []).map((f) => [f.value, f.count])),
+    [facets],
+  );
+  const hasActiveFilters = useMemo(
+    () =>
+      filters.selectedSkills.length > 0 ||
+      filters.selectedStatuses.length > 0 ||
+      filters.selectedSeniorities.length > 0 ||
+      filters.selectedRoles.length > 0 ||
+      filters.selectedLanguages.length > 0 ||
+      filters.locationContains.length > 0 ||
+      filters.minExperience > 0 ||
+      filters.maxExperience < 30 ||
+      filters.hasEmail !== null ||
+      filters.hasPhone !== null ||
+      filters.needsReviewOnly !== null,
+    [filters],
+  );
+
+  async function handleSaveSmartFolder() {
+    const name = window.prompt("Nom du dossier intelligent :");
+    if (!name || !name.trim()) return;
+    await createSmartFolder(name.trim());
+  }
   const [indexState, setIndexState] = useState<IndexState>("idle");
   const [customDateOpen, setCustomDateOpen] = useState(false);
   const { state: uploadState, upload } = useCvUpload();
@@ -217,6 +255,9 @@ export function SidebarFilters({ resumesDir }: SidebarFiltersProps) {
                   </Checkbox.Root>
                   <span className={`h-2 w-2 rounded-full ${cfg.dot}`} />
                   <span className="text-zinc-700">{cfg.label}</span>
+                  {statutCounts[s] != null && (
+                    <span className="ml-auto text-xs text-zinc-400">{statutCounts[s]}</span>
+                  )}
                 </label>
               );
             })}
@@ -256,6 +297,7 @@ export function SidebarFilters({ resumesDir }: SidebarFiltersProps) {
                       <Checkbox.Indicator><Check className="h-3 w-3 text-white" /></Checkbox.Indicator>
                     </Checkbox.Root>
                     <span>{role}</span>
+                    <span className="ml-auto text-xs text-zinc-400">{posteCounts[role] ?? 0}</span>
                   </label>
                 );
               })}
@@ -482,6 +524,9 @@ export function SidebarFilters({ resumesDir }: SidebarFiltersProps) {
                         <Checkbox.Indicator><Check className="h-3 w-3 text-white" /></Checkbox.Indicator>
                       </Checkbox.Root>
                       <span className="truncate">{skill}</span>
+                      {skillCounts[skill] != null && (
+                        <span className="ml-auto shrink-0 text-xs text-zinc-400">{skillCounts[skill]}</span>
+                      )}
                     </label>
                   );
                 })
@@ -549,11 +594,15 @@ export function SidebarFilters({ resumesDir }: SidebarFiltersProps) {
                 <button
                   type="button"
                   onClick={() => { setCollectionFilter(col.id === filters.collectionId ? null : col.id); void fetchCandidates(); }}
-                  className={`flex-1 rounded px-2 py-1.5 text-left text-sm transition-colors ${
+                  className={`flex flex-1 items-center gap-1.5 rounded px-2 py-1.5 text-left text-sm transition-colors ${
                     filters.collectionId === col.id ? "bg-brand-50 text-brand-700 font-medium" : "text-zinc-600 hover:bg-zinc-50"
                   }`}
+                  title={col.kind === "smart" ? "Dossier intelligent (auto-rempli par règles)" : undefined}
                 >
-                  {col.name}
+                  {col.kind === "smart" && (
+                    <Sparkles className="h-3 w-3 shrink-0 text-brand-500" />
+                  )}
+                  <span className="truncate">{col.name}</span>
                 </button>
                 <button
                   type="button"
@@ -566,7 +615,27 @@ export function SidebarFilters({ resumesDir }: SidebarFiltersProps) {
               </div>
             ))}
             <NewCollectionRow />
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => void handleSaveSmartFolder()}
+                className="mt-1 flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left text-xs font-medium text-brand-700 hover:bg-brand-50 transition-colors"
+              >
+                <Sparkles className="h-3.5 w-3.5" /> Enregistrer comme dossier intelligent
+              </button>
+            )}
           </div>
+        </section>
+
+        {/* Duplicate review */}
+        <section>
+          <button
+            type="button"
+            onClick={() => setDuplicatesOpen(true)}
+            className="flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left text-sm text-zinc-600 hover:bg-zinc-50 transition-colors"
+          >
+            <Copy className="h-3.5 w-3.5 text-zinc-400" /> Doublons à vérifier
+          </button>
         </section>
       </div>
 

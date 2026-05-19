@@ -88,6 +88,38 @@ def _migrate_db() -> None:
                 except Exception as exc:
                     logger.warning("Could not create index ix_candidates_phone: %s", exc)
 
+        if "collections" in tables:
+            ccols = {col["name"] for col in inspector.get_columns("collections")}
+            if "kind" not in ccols:
+                conn.execute(text(
+                    "ALTER TABLE collections ADD COLUMN kind TEXT NOT NULL DEFAULT 'manual'"
+                ))
+                conn.commit()
+            if "rules" not in ccols:
+                conn.execute(text("ALTER TABLE collections ADD COLUMN rules TEXT"))
+                conn.commit()
+
+        # Standalone FTS5 index for the Spotlight search. Guarded: if this
+        # SQLite build lacks the fts5 module we log and continue — the search
+        # service falls back to the substring path.
+        if "candidate_fts" not in tables:
+            try:
+                conn.execute(text(
+                    "CREATE VIRTUAL TABLE candidate_fts USING fts5("
+                    "candidate_id UNINDEXED, full_name, email, phone, titles, "
+                    "companies, skills, location, role_category, positioning, "
+                    "key_competencies, profile_summary, "
+                    "tokenize = 'unicode61 remove_diacritics 2')"
+                ))
+                conn.commit()
+                logger.info("Created candidate_fts FTS5 table")
+            except Exception as exc:
+                logger.warning(
+                    "FTS5 unavailable — Spotlight search will use the "
+                    "substring fallback: %s",
+                    exc,
+                )
+
         if "skills" in tables:
             # ORM declares Skill.name as UNIQUE; older DBs were created without
             # that constraint. Add a unique index, but skip gracefully if the

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import logging
 import re
+from collections import Counter
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from app.models.api import (
     _coerce_str,
     _normalize_location,
     _normalize_name,
+    _normalize_role,
     # aliased: candidate_service has its own dedup-only _normalize_phone
     # (digit-strip for duplicate matching) defined below — this one is the
     # display canonicalizer and must not be shadowed by it.
@@ -25,6 +28,7 @@ from app.services.pdf_service import (
     classify_pdf,
     move_to_rejected,
 )
+from app.services import search_service
 from app.services.skill_aliases import canonicalize_skill
 from app.services.vector_service import (
     get_embedding_model,
@@ -185,6 +189,7 @@ def create_candidate_from_extract(
     upsert_candidate_vector(candidate, resume_text=resume_text)
     if resume_text:
         apply_profile_synthesis(db, candidate, resume_text)
+    search_service.index_candidate(db, candidate)
     return candidate
 
 
@@ -219,6 +224,7 @@ def apply_profile_synthesis(
     candidate.key_competencies = fields.get("key_competencies")
     db.commit()
     db.refresh(candidate)
+    search_service.index_candidate(db, candidate)
     return True
 
 
@@ -261,7 +267,9 @@ def backfill_candidate_normalization(db: Session) -> int:
         new_email = cand.email.lower() if cand.email else cand.email
         new_phone = _canonical_phone(cand.phone, new_loc)
         new_seniority = _normalize_seniority(cand.seniority_level)
-        new_role = _coerce_str(cand.role_category)
+        # Adopt the expanded poste taxonomy on old rows; keep the prior value
+        # if it maps to nothing rather than nulling a known role.
+        new_role = _normalize_role(cand.role_category) or _coerce_str(cand.role_category)
         if (
             new_first != cand.first_name
             or new_last != cand.last_name
@@ -293,7 +301,44 @@ def backfill_candidate_normalization(db: Session) -> int:
     if changed:
         db.commit()
         logger.info("Backfill normalized %d candidate(s)", changed)
+    _backfill_skill_canonicalization(db)
+    # Keep the Spotlight index consistent with the backfilled data.
+    search_service.reindex_all(db)
     return changed
+
+
+def _backfill_skill_canonicalization(db: Session) -> int:
+    """Re-run skill_aliases over every existing Skill row and merge variants
+    that now collapse to the same canonical name (e.g. an old "ReactJS" row
+    folds into "React"). Idempotent — a no-op once the table is canonical.
+    Returns the number of skill rows removed by merging."""
+    merged = 0
+    skills = list(db.scalars(select(Skill)).all())
+    by_lower: dict[str, Skill] = {}
+    for sk in skills:
+        if sk.name and sk.name.lower() not in by_lower:
+            by_lower[sk.name.lower()] = sk
+    for sk in skills:
+        canon = _clean_skill_name(sk.name or "")
+        if not canon or canon == sk.name:
+            continue
+        target = by_lower.get(canon.lower())
+        if target is None or target.id == sk.id:
+            sk.name = canon  # simple rename; no collision
+            by_lower[canon.lower()] = sk
+            continue
+        # Collision: move every candidate of `sk` onto `target`, drop `sk`.
+        for cand in list(sk.candidates):
+            if target not in cand.skills:
+                cand.skills.append(target)
+            cand.skills.remove(sk)
+        db.delete(sk)
+        merged += 1
+    if merged or any(s in db.dirty for s in skills):
+        db.commit()
+    if merged:
+        logger.info("Backfill merged %d duplicate skill(s)", merged)
+    return merged
 
 
 def _extract_is_not_cv(extract: CandidateExtract) -> bool:
@@ -455,6 +500,42 @@ def list_candidates(
     needs_review: bool | None = None,
     deleted_only: bool = False,
 ) -> list[Candidate]:
+    # Smart folders: a collection whose kind == "smart" defines membership by
+    # stored filter `rules` instead of explicit M2M rows. Merge those rules
+    # into the params (caller-supplied values win so the UI can further
+    # narrow a smart folder) and clear collection_id so the manual M2M filter
+    # below is skipped — this reuses the entire normal filter pipeline.
+    if collection_id:
+        _coll = db.get(Collection, collection_id)
+        if _coll is not None and _coll.kind == "smart":
+            try:
+                _rules = json.loads(_coll.rules or "{}")
+            except (ValueError, TypeError):
+                _rules = {}
+            if not skills:
+                skills = _rules.get("skills") or None
+            if not status:
+                status = _rules.get("status") or None
+            if not seniority:
+                seniority = _rules.get("seniority") or None
+            if not role_category:
+                role_category = _rules.get("role_category") or None
+            if not cv_language:
+                cv_language = _rules.get("cv_language") or None
+            if not location_contains:
+                location_contains = _rules.get("location_contains") or None
+            if min_experience is None:
+                min_experience = _rules.get("min_experience")
+            if max_experience is None:
+                max_experience = _rules.get("max_experience")
+            if has_email is None:
+                has_email = _rules.get("has_email")
+            if has_phone is None:
+                has_phone = _rules.get("has_phone")
+            if needs_review is None:
+                needs_review = _rules.get("needs_review")
+            collection_id = None
+
     statement = candidate_query().order_by(Candidate.parsed_at.desc())
     # Recently-deleted view shows only soft-deleted rows; every other view
     # hides them.
@@ -545,6 +626,91 @@ def list_candidates(
     return candidates
 
 
+_FACET_RULE_KEYS = (
+    "min_experience", "max_experience", "skills", "status", "seniority",
+    "role_category", "cv_language", "location_contains", "has_email",
+    "has_phone", "needs_review", "collection_id", "tag_ids", "query",
+)
+
+
+def facet_counts(db: Session, filters: dict) -> dict[str, list[dict]]:
+    """Counts per poste / statut / séniorité / top compétences over the
+    candidate set matching `filters` (same kwargs as list_candidates). Drives
+    the sidebar facet badges."""
+    kwargs = {k: filters.get(k) for k in _FACET_RULE_KEYS if filters.get(k) is not None}
+    matched = list_candidates(db, **kwargs)
+    postes: Counter[str] = Counter()
+    statuses: Counter[str] = Counter()
+    seniorities: Counter[str] = Counter()
+    skills: Counter[str] = Counter()
+    for c in matched:
+        if c.role_category:
+            postes[c.role_category] += 1
+        statuses[(c.status or "new").lower()] += 1
+        if c.seniority_level:
+            seniorities[c.seniority_level] += 1
+        for s in c.skills:
+            skills[s.name] += 1
+
+    def _items(counter: Counter[str], limit: int | None = None) -> list[dict]:
+        ordered = sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))
+        if limit:
+            ordered = ordered[:limit]
+        return [{"value": k, "count": v} for k, v in ordered]
+
+    return {
+        "total": [{"value": "all", "count": len(matched)}],
+        "postes": _items(postes),
+        "statuts": _items(statuses),
+        "seniorites": _items(seniorities),
+        "competences": _items(skills, limit=40),
+    }
+
+
+def merge_candidates(db: Session, source_id: str, target_id: str) -> Candidate | None:
+    """Fold a duplicate `source` into `target`: move skills, work history,
+    tags, collections and notes onto target, fill blank AI fields from
+    source, then soft-delete source (reversible). Returns the target."""
+    if source_id == target_id:
+        return db.scalar(candidate_query().where(Candidate.id == target_id))
+    source = db.scalar(candidate_query().where(Candidate.id == source_id))
+    target = db.scalar(candidate_query().where(Candidate.id == target_id))
+    if source is None or target is None:
+        return None
+
+    for sk in list(source.skills):
+        if sk not in target.skills:
+            target.skills.append(sk)
+    for wh in list(source.work_history):
+        wh.candidate_id = target.id
+        wh.candidate = target
+    for tg in list(source.tags):
+        if tg not in target.tags:
+            target.tags.append(tg)
+    for col in list(source.collections):
+        if col not in target.collections:
+            target.collections.append(col)
+    for note in db.scalars(
+        select(CandidateNote).where(CandidateNote.candidate_id == source_id)
+    ).all():
+        note.candidate_id = target.id
+    for field in ("diploma", "positioning", "profile_summary", "key_competencies"):
+        if not getattr(target, field) and getattr(source, field):
+            setattr(target, field, getattr(source, field))
+    if (not target.email) and source.email:
+        target.email = source.email
+    if (not target.phone) and source.phone:
+        target.phone = source.phone
+
+    source.deleted_at = datetime.utcnow()
+    source.duplicate_of = target.id
+    db.commit()
+    db.refresh(target)
+    search_service.index_candidate(db, target)
+    search_service.remove_candidate(db, source_id)
+    return target
+
+
 def get_candidate(db: Session, candidate_id: str) -> Candidate | None:
     return db.scalar(candidate_query().where(Candidate.id == candidate_id))
 
@@ -575,6 +741,7 @@ def patch_candidate(db: Session, candidate_id: str, data: dict) -> Candidate | N
             setattr(candidate, key, value)
     db.commit()
     db.refresh(candidate)
+    search_service.index_candidate(db, candidate)
     return candidate
 
 
@@ -616,4 +783,5 @@ def delete_candidate(db: Session, candidate_id: str) -> bool:
         pass
     db.delete(candidate)
     db.commit()
+    search_service.remove_candidate(db, candidate_id)
     return True
