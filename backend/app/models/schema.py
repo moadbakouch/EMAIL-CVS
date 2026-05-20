@@ -56,6 +56,8 @@ class Candidate(Base):
         String, ForeignKey("candidates.id", ondelete="SET NULL"), nullable=True, index=True
     )
     needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Recruiter-starred. Independent of status/tags — a quick "shortlist of one".
+    is_favorite: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # Soft delete: set on "delete", cleared on "restore". NULL = live row.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
 

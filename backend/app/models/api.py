@@ -706,6 +706,7 @@ class CandidateRead(BaseModel):
     cv_language: str | None = None
     duplicate_of: str | None = None
     needs_review: bool = False
+    is_favorite: bool = False
     diploma: str | None = None
     positioning: str | None = None
     profile_summary: str | None = None
@@ -724,6 +725,7 @@ class CandidatePatch(BaseModel):
     seniority_level: str | None = None
     status: str | None = None
     needs_review: bool | None = None
+    is_favorite: bool | None = None
     diploma: str | None = None
     positioning: str | None = None
     profile_summary: str | None = None

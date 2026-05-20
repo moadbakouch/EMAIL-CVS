@@ -498,6 +498,13 @@ def list_candidates(
     cv_language: list[str] | None = None,
     duplicates_only: bool | None = None,
     needs_review: bool | None = None,
+    favorites_only: bool | None = None,
+    skills_match_any: bool = False,
+    diploma_levels: list[str] | None = None,
+    company_contains: str | None = None,
+    has_work_history: bool | None = None,
+    exclude_archived: bool = False,
+    sort: str | None = None,
     deleted_only: bool = False,
 ) -> list[Candidate]:
     # Smart folders: a collection whose kind == "smart" defines membership by
@@ -534,9 +541,32 @@ def list_candidates(
                 has_phone = _rules.get("has_phone")
             if needs_review is None:
                 needs_review = _rules.get("needs_review")
+            if favorites_only is None:
+                favorites_only = _rules.get("favorites_only")
+            if not skills_match_any:
+                skills_match_any = bool(_rules.get("skills_match_any"))
+            if not diploma_levels:
+                diploma_levels = _rules.get("diploma_levels") or None
+            if not company_contains:
+                company_contains = _rules.get("company_contains") or None
+            if has_work_history is None:
+                has_work_history = _rules.get("has_work_history")
+            if not exclude_archived:
+                exclude_archived = bool(_rules.get("exclude_archived"))
             collection_id = None
 
-    statement = candidate_query().order_by(Candidate.parsed_at.desc())
+    if sort == "exp_desc":
+        order = (func.coalesce(Candidate.years_of_experience, -1.0).desc(), Candidate.parsed_at.desc())
+    elif sort == "exp_asc":
+        order = (func.coalesce(Candidate.years_of_experience, 1e9).asc(), Candidate.parsed_at.desc())
+    elif sort == "name":
+        order = (
+            func.lower(func.coalesce(Candidate.last_name, Candidate.first_name, "")).asc(),
+            func.lower(func.coalesce(Candidate.first_name, "")).asc(),
+        )
+    else:  # "recent" (default)
+        order = (Candidate.parsed_at.desc(),)
+    statement = candidate_query().order_by(*order)
     # Recently-deleted view shows only soft-deleted rows; every other view
     # hides them.
     if deleted_only:
@@ -584,11 +614,39 @@ def list_candidates(
         )
 
     if skills:
-        for skill_name in skills:
-            s_lower = skill_name.lower()
+        lowered = [s.lower() for s in skills]
+        if skills_match_any:
             statement = statement.where(
-                Candidate.skills.any(func.lower(Skill.name) == s_lower)
+                Candidate.skills.any(func.lower(Skill.name).in_(lowered))
             )
+        else:
+            for s_lower in lowered:
+                statement = statement.where(
+                    Candidate.skills.any(func.lower(Skill.name) == s_lower)
+                )
+    if favorites_only is True:
+        statement = statement.where(Candidate.is_favorite.is_(True))
+    elif favorites_only is False:
+        statement = statement.where(Candidate.is_favorite.is_(False))
+    if exclude_archived:
+        statement = statement.where(
+            func.lower(func.coalesce(Candidate.status, "new")) != "archived"
+        )
+    if has_work_history is True:
+        statement = statement.where(Candidate.work_history.any())
+    elif has_work_history is False:
+        statement = statement.where(~Candidate.work_history.any())
+    if company_contains and company_contains.strip():
+        needle = company_contains.strip().lower()
+        statement = statement.where(
+            Candidate.work_history.any(
+                func.lower(WorkHistory.company_name).contains(needle)
+            )
+        )
+    if diploma_levels:
+        statement = statement.where(
+            or_(*[Candidate.diploma.like(f"{lvl}%") for lvl in diploma_levels])
+        )
     if status:
         status_lower = [s.lower() for s in status]
         statement = statement.where(
@@ -630,6 +688,8 @@ _FACET_RULE_KEYS = (
     "min_experience", "max_experience", "skills", "status", "seniority",
     "role_category", "cv_language", "location_contains", "has_email",
     "has_phone", "needs_review", "collection_id", "tag_ids", "query",
+    "favorites_only", "skills_match_any", "diploma_levels",
+    "company_contains", "has_work_history", "exclude_archived",
 )
 
 
@@ -733,7 +793,7 @@ def patch_candidate(db: Session, candidate_id: str, data: dict) -> Candidate | N
         return None
     allowed = {
         "first_name", "last_name", "location", "years_of_experience",
-        "seniority_level", "status", "needs_review",
+        "seniority_level", "status", "needs_review", "is_favorite",
         "diploma", "positioning", "profile_summary", "key_competencies",
     }
     for key, value in data.items():

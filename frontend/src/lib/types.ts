@@ -29,6 +29,12 @@ export interface SmartRules {
   has_email?: boolean | null;
   has_phone?: boolean | null;
   needs_review?: boolean | null;
+  favorites_only?: boolean | null;
+  skills_match_any?: boolean;
+  diploma_levels?: string[];
+  company_contains?: string;
+  has_work_history?: boolean | null;
+  exclude_archived?: boolean;
 }
 
 export interface Collection {
@@ -84,6 +90,7 @@ export interface Candidate {
   cv_language: string | null;
   duplicate_of: string | null;
   needs_review: boolean;
+  is_favorite: boolean;
   diploma: string | null;
   positioning: string | null;
   profile_summary: string | null;
@@ -196,7 +203,35 @@ export interface CandidateFilters {
   selectedLanguages: string[];
   duplicatesOnly: boolean | null;
   needsReviewOnly: boolean | null;
+  favoritesOnly: boolean | null;
+  skillsMatchAny: boolean;
+  diplomaLevels: string[];
+  companyContains: string;
+  hasWorkHistory: boolean | null;
+  excludeArchived: boolean;
+  sort: SortMode;
 }
+
+export const SORT_MODES = ["recent", "exp_desc", "exp_asc", "name"] as const;
+export type SortMode = (typeof SORT_MODES)[number];
+
+export const SORT_LABELS: Record<SortMode, string> = {
+  recent: "Plus récents",
+  exp_desc: "Expérience ↓",
+  exp_asc: "Expérience ↑",
+  name: "Nom (A→Z)",
+};
+
+/** Highest-diploma buckets, matching the synthesized `diploma` field
+ * ("Bac + 3", "Bac + 5", "Bac + 5 (double diplôme)", …). */
+export const DIPLOMA_LEVELS = [
+  "Bac + 2",
+  "Bac + 3",
+  "Bac + 4",
+  "Bac + 5",
+  "Bac + 6",
+  "Bac + 8",
+] as const;
 
 export const SENIORITY_LEVELS = ["Junior", "Mid", "Senior", "Lead"] as const;
 export type SeniorityLevel = (typeof SENIORITY_LEVELS)[number];

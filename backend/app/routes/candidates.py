@@ -69,6 +69,13 @@ def export_candidates(
     cv_language: list[str] = Query(default_factory=list),
     duplicates_only: bool | None = Query(default=None),
     needs_review: bool | None = Query(default=None),
+    favorites_only: bool | None = Query(default=None),
+    skills_match_any: bool = Query(default=False),
+    diploma_levels: list[str] = Query(default_factory=list),
+    company_contains: str | None = Query(default=None),
+    has_work_history: bool | None = Query(default=None),
+    exclude_archived: bool = Query(default=False),
+    sort: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> Response:
     candidates = list_candidates(
@@ -90,6 +97,13 @@ def export_candidates(
         cv_language=cv_language or None,
         duplicates_only=duplicates_only,
         needs_review=needs_review,
+        favorites_only=favorites_only,
+        skills_match_any=skills_match_any,
+        diploma_levels=diploma_levels or None,
+        company_contains=company_contains,
+        has_work_history=has_work_history,
+        exclude_archived=exclude_archived,
+        sort=sort,
     )
     output = io.StringIO()
     writer = csv.DictWriter(
@@ -137,6 +151,13 @@ def candidates_index(
     cv_language: list[str] = Query(default_factory=list),
     duplicates_only: bool | None = Query(default=None),
     needs_review: bool | None = Query(default=None),
+    favorites_only: bool | None = Query(default=None),
+    skills_match_any: bool = Query(default=False),
+    diploma_levels: list[str] = Query(default_factory=list),
+    company_contains: str | None = Query(default=None),
+    has_work_history: bool | None = Query(default=None),
+    exclude_archived: bool = Query(default=False),
+    sort: str | None = Query(default=None),
     deleted_only: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> CandidateListRead:
@@ -160,6 +181,13 @@ def candidates_index(
         cv_language=cv_language or None,
         duplicates_only=duplicates_only,
         needs_review=needs_review,
+        favorites_only=favorites_only,
+        skills_match_any=skills_match_any,
+        diploma_levels=diploma_levels or None,
+        company_contains=company_contains,
+        has_work_history=has_work_history,
+        exclude_archived=exclude_archived,
+        sort=sort,
     )
     total_candidates = db.scalar(
         select(func.count()).select_from(Candidate).where(Candidate.deleted_at.is_(None))
@@ -198,6 +226,12 @@ def candidates_facets(
     has_email: bool | None = Query(default=None),
     has_phone: bool | None = Query(default=None),
     needs_review: bool | None = Query(default=None),
+    favorites_only: bool | None = Query(default=None),
+    skills_match_any: bool = Query(default=False),
+    diploma_levels: list[str] = Query(default_factory=list),
+    company_contains: str | None = Query(default=None),
+    has_work_history: bool | None = Query(default=None),
+    exclude_archived: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> dict:
     return facet_counts(db, {
@@ -215,6 +249,12 @@ def candidates_facets(
         "has_email": has_email,
         "has_phone": has_phone,
         "needs_review": needs_review,
+        "favorites_only": favorites_only,
+        "skills_match_any": skills_match_any,
+        "diploma_levels": diploma_levels or None,
+        "company_contains": company_contains,
+        "has_work_history": has_work_history,
+        "exclude_archived": exclude_archived,
     })
 
 

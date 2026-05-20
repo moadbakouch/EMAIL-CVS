@@ -17,7 +17,7 @@ SCOPES = [
     "https://www.googleapis.com/auth/userinfo.email",
     "openid",
 ]
-REDIRECT_URI = "http://127.0.0.1:8000/api/auth/google/callback"
+REDIRECT_URI = "http://127.0.0.1:8771/api/auth/google/callback"
 
 # In-memory CSRF state store (single-process desktop app; cleared on restart)
 _pending_states: dict[str, bool] = {}

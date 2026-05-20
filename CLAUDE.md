@@ -15,9 +15,9 @@ This is a **local-first AI staffing platform** that ingests PDF resumes, extract
 
 **Backend** (from repo root):
 ```bash
-venv/bin/python -m uvicorn app.main:app --app-dir backend --reload
+venv/bin/python -m uvicorn app.main:app --app-dir backend --reload --port 8771
 ```
-Backend runs at `http://127.0.0.1:8000`. Ollama must be running and the model must be installed:
+Backend runs at `http://127.0.0.1:8771` (port 8771, not 8000, to avoid colliding with other local dev servers; the packaged app's `run.py` binds the same port, overridable via `AICV_BACKEND_PORT`). Ollama must be running and the model must be installed:
 ```bash
 ollama pull qwen2.5-coder:7b
 ```
@@ -74,11 +74,11 @@ This runs `scripts/generate_icons.sh`, builds the backend binary via PyInstaller
 ## Key Frontend Modules
 
 - `frontend/src/stores/useCandidateStore.ts` — Single Zustand store; all candidate state and mutations live here.
-- `frontend/src/lib/api.ts` — All HTTP calls via axios; `API_BASE_URL` defaults to `http://127.0.0.1:8000` (overridable via `VITE_API_BASE_URL`).
+- `frontend/src/lib/api.ts` — All HTTP calls via axios; `API_BASE_URL` defaults to `http://127.0.0.1:8771` (overridable via `VITE_API_BASE_URL`).
 - `frontend/src/lib/types.ts` — TypeScript types, `STATUS_CONFIG` (with French labels), `ALL_STATUSES`, `TAG_PALETTE`.
 - `frontend/src/App.tsx` — Root layout: setup-status check, health check loop, sidecar startup, three-pane layout (sidebar / table / preview), status polling every 2 s.
 - `frontend/src/components/SetupScreen.tsx` — First-run flow shown when `/api/setup/status` returns `needs_setup: true`; offers Gemini key entry or Ollama model pull via SSE.
-- `frontend/src-tauri/tauri.conf.json` — Sidecar declaration (`binaries/backend`), CSP allowing `http://127.0.0.1:8000`, window config.
+- `frontend/src-tauri/tauri.conf.json` — Sidecar declaration (`binaries/backend`), CSP allowing `http://127.0.0.1:8771`, window config.
 
 ## Important Conventions
 
@@ -115,4 +115,5 @@ Configured via `.env` at repo root or `backend/.env` (both are loaded). See `.en
 | `IMAP_HOST` / `IMAP_PORT` / `IMAP_USER` / `IMAP_PASSWORD` / `IMAP_INTERVAL_SECONDS` | — / `993` / — / — / `600` | IMAP credentials and poll interval |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Gmail OAuth2 (optional) |
 | `EMAIL_CVS_DATA_DIR` | — | Override `LOCAL_DATA_DIR` location |
-| `VITE_API_BASE_URL` | `http://127.0.0.1:8000` | Frontend backend URL override |
+| `VITE_API_BASE_URL` | `http://127.0.0.1:8771` | Frontend backend URL override |
+| `AICV_BACKEND_PORT` | `8771` | Packaged backend (`run.py`) bind port |

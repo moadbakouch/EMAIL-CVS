@@ -1,7 +1,7 @@
 import axios from "axios";
 import type { Candidate, CandidateFilters, CandidateListResponse, CandidateNote, Collection, FacetCounts, HealthResponse, MatchResponse, ProcessingStatus, SetupStatus, SmartRules, SpotlightResult, Tag, UserSettings } from "./types";
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8771";
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
@@ -31,6 +31,13 @@ export async function fetchCandidates(params: {
   cvLanguage?: string[];
   duplicatesOnly?: boolean | null;
   needsReviewOnly?: boolean | null;
+  favoritesOnly?: boolean | null;
+  skillsMatchAny?: boolean;
+  diplomaLevels?: string[];
+  companyContains?: string;
+  hasWorkHistory?: boolean | null;
+  excludeArchived?: boolean;
+  sort?: string;
   deletedOnly?: boolean;
 }): Promise<CandidateListResponse> {
   const response = await api.get<CandidateListResponse>("/api/candidates", {
@@ -52,6 +59,13 @@ export async function fetchCandidates(params: {
       cv_language: params.cvLanguage,
       duplicates_only: params.duplicatesOnly ?? undefined,
       needs_review: params.needsReviewOnly ?? undefined,
+      favorites_only: params.favoritesOnly ?? undefined,
+      skills_match_any: params.skillsMatchAny ? true : undefined,
+      diploma_levels: params.diplomaLevels,
+      company_contains: params.companyContains?.trim() || undefined,
+      has_work_history: params.hasWorkHistory ?? undefined,
+      exclude_archived: params.excludeArchived ? true : undefined,
+      sort: params.sort && params.sort !== "recent" ? params.sort : undefined,
       deleted_only: params.deletedOnly ? true : undefined,
     },
     paramsSerializer: { indexes: null },
@@ -92,7 +106,7 @@ export async function fetchSimilarCandidates(candidateId: string): Promise<Candi
 
 export async function patchCandidate(
   candidateId: string,
-  data: Partial<Pick<Candidate, "first_name" | "last_name" | "location" | "years_of_experience" | "seniority_level" | "status" | "needs_review">>,
+  data: Partial<Pick<Candidate, "first_name" | "last_name" | "location" | "years_of_experience" | "seniority_level" | "status" | "needs_review" | "is_favorite">>,
 ): Promise<Candidate> {
   const response = await api.patch<Candidate>(`/api/candidates/${candidateId}`, data);
   return response.data;
@@ -205,6 +219,13 @@ export async function exportCandidates(filters: CandidateFilters, searchQuery?: 
       cv_language: filters.selectedLanguages,
       duplicates_only: filters.duplicatesOnly ?? undefined,
       needs_review: filters.needsReviewOnly ?? undefined,
+      favorites_only: filters.favoritesOnly ?? undefined,
+      skills_match_any: filters.skillsMatchAny ? true : undefined,
+      diploma_levels: filters.diplomaLevels,
+      company_contains: filters.companyContains?.trim() || undefined,
+      has_work_history: filters.hasWorkHistory ?? undefined,
+      exclude_archived: filters.excludeArchived ? true : undefined,
+      sort: filters.sort && filters.sort !== "recent" ? filters.sort : undefined,
     },
     paramsSerializer: { indexes: null },
     responseType: "blob",
@@ -368,6 +389,12 @@ export async function fetchFacets(filters: CandidateFilters, searchQuery?: strin
       has_email: filters.hasEmail ?? undefined,
       has_phone: filters.hasPhone ?? undefined,
       needs_review: filters.needsReviewOnly ?? undefined,
+      favorites_only: filters.favoritesOnly ?? undefined,
+      skills_match_any: filters.skillsMatchAny ? true : undefined,
+      diploma_levels: filters.diplomaLevels,
+      company_contains: filters.companyContains?.trim() || undefined,
+      has_work_history: filters.hasWorkHistory ?? undefined,
+      exclude_archived: filters.excludeArchived ? true : undefined,
     },
     paramsSerializer: { indexes: null },
   });

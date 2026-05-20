@@ -22,7 +22,7 @@ import {
   removeTagFromCandidate,
   restoreCandidate as apiRestoreCandidate,
 } from "../lib/api";
-import type { Candidate, CandidateFilters, Collection, FacetCounts, SmartRules, Tag } from "../lib/types";
+import type { Candidate, CandidateFilters, Collection, FacetCounts, SmartRules, SortMode, Tag } from "../lib/types";
 
 function rulesFromFilters(f: CandidateFilters): SmartRules {
   const r: SmartRules = {};
@@ -37,6 +37,12 @@ function rulesFromFilters(f: CandidateFilters): SmartRules {
   if (f.hasEmail !== null) r.has_email = f.hasEmail;
   if (f.hasPhone !== null) r.has_phone = f.hasPhone;
   if (f.needsReviewOnly !== null) r.needs_review = f.needsReviewOnly;
+  if (f.favoritesOnly !== null) r.favorites_only = f.favoritesOnly;
+  if (f.skillsMatchAny) r.skills_match_any = true;
+  if (f.diplomaLevels.length) r.diploma_levels = f.diplomaLevels;
+  if (f.companyContains.trim()) r.company_contains = f.companyContains.trim();
+  if (f.hasWorkHistory !== null) r.has_work_history = f.hasWorkHistory;
+  if (f.excludeArchived) r.exclude_archived = true;
   return r;
 }
 
@@ -89,6 +95,14 @@ interface CandidateState {
   toggleLanguage: (lang: string) => void;
   cycleDuplicatesOnly: () => void;
   cycleNeedsReviewOnly: () => void;
+  cycleFavoritesOnly: () => void;
+  toggleSkillsMatchAny: () => void;
+  toggleDiplomaLevel: (level: string) => void;
+  setCompanyContains: (q: string) => void;
+  cycleHasWorkHistory: () => void;
+  toggleExcludeArchived: () => void;
+  setSort: (sort: SortMode) => void;
+  toggleFavorite: (candidateId: string) => Promise<void>;
   resetFilters: () => void;
 
   selectCandidate: (candidateId: string) => void;
@@ -139,9 +153,17 @@ const DEFAULT_FILTERS: CandidateFilters = {
   selectedLanguages: [],
   duplicatesOnly: null,
   needsReviewOnly: null,
+  favoritesOnly: null,
+  skillsMatchAny: false,
+  diplomaLevels: [],
+  companyContains: "",
+  hasWorkHistory: null,
+  excludeArchived: false,
+  sort: "recent",
 };
 
 let searchDebounce: ReturnType<typeof setTimeout> | null = null;
+let companyDebounce: ReturnType<typeof setTimeout> | null = null;
 let indexingRefreshTimers: ReturnType<typeof setTimeout>[] = [];
 
 function updateCandidate(candidates: Candidate[], updated: Candidate): Candidate[] {
@@ -199,6 +221,13 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
         cvLanguage: filters.selectedLanguages.length > 0 ? filters.selectedLanguages : undefined,
         duplicatesOnly: filters.duplicatesOnly,
         needsReviewOnly: filters.needsReviewOnly,
+        favoritesOnly: filters.favoritesOnly,
+        skillsMatchAny: filters.skillsMatchAny,
+        diplomaLevels: filters.diplomaLevels.length > 0 ? filters.diplomaLevels : undefined,
+        companyContains: filters.companyContains.trim() || undefined,
+        hasWorkHistory: filters.hasWorkHistory,
+        excludeArchived: filters.excludeArchived,
+        sort: filters.sort,
         deletedOnly: trashView,
       });
       set((state) => {
@@ -454,6 +483,87 @@ export const useCandidateStore = create<CandidateState>((set, get) => ({
               : null,
       },
     })),
+
+  cycleFavoritesOnly: () =>
+    set((state) => ({
+      filters: {
+        ...state.filters,
+        favoritesOnly:
+          state.filters.favoritesOnly === null
+            ? true
+            : state.filters.favoritesOnly === true
+              ? false
+              : null,
+      },
+    })),
+
+  toggleSkillsMatchAny: () =>
+    set((state) => ({
+      filters: { ...state.filters, skillsMatchAny: !state.filters.skillsMatchAny },
+    })),
+
+  toggleDiplomaLevel: (level) =>
+    set((state) => {
+      const exists = state.filters.diplomaLevels.includes(level);
+      return {
+        filters: {
+          ...state.filters,
+          diplomaLevels: exists
+            ? state.filters.diplomaLevels.filter((l) => l !== level)
+            : [...state.filters.diplomaLevels, level],
+        },
+      };
+    }),
+
+  setCompanyContains: (q) => {
+    set((state) => ({ filters: { ...state.filters, companyContains: q } }));
+    if (companyDebounce) clearTimeout(companyDebounce);
+    companyDebounce = setTimeout(() => {
+      void get().fetchCandidates();
+    }, 300);
+  },
+
+  cycleHasWorkHistory: () =>
+    set((state) => ({
+      filters: {
+        ...state.filters,
+        hasWorkHistory:
+          state.filters.hasWorkHistory === null
+            ? true
+            : state.filters.hasWorkHistory === true
+              ? false
+              : null,
+      },
+    })),
+
+  toggleExcludeArchived: () =>
+    set((state) => ({
+      filters: { ...state.filters, excludeArchived: !state.filters.excludeArchived },
+    })),
+
+  setSort: (sort) =>
+    set((state) => ({ filters: { ...state.filters, sort } })),
+
+  toggleFavorite: async (candidateId) => {
+    const current = get().candidates.find((c) => c.id === candidateId);
+    const next = !(current?.is_favorite ?? false);
+    // Optimistic flip so the star reacts instantly.
+    set((state) => ({
+      candidates: state.candidates.map((c) =>
+        c.id === candidateId ? { ...c, is_favorite: next } : c,
+      ),
+    }));
+    try {
+      const updated = await apiPatch(candidateId, { is_favorite: next });
+      set((state) => ({ candidates: updateCandidate(state.candidates, updated) }));
+    } catch {
+      set((state) => ({
+        candidates: state.candidates.map((c) =>
+          c.id === candidateId ? { ...c, is_favorite: !next } : c,
+        ),
+      }));
+    }
+  },
 
   resetFilters: () => {
     set({ filters: { ...DEFAULT_FILTERS }, searchQuery: "" });

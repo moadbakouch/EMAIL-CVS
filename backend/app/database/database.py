@@ -69,6 +69,9 @@ def _migrate_db() -> None:
             if "deleted_at" not in cols:
                 conn.execute(text("ALTER TABLE candidates ADD COLUMN deleted_at DATETIME"))
                 conn.commit()
+            if "is_favorite" not in cols:
+                conn.execute(text("ALTER TABLE candidates ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0"))
+                conn.commit()
             for _ai_col in ("diploma", "positioning", "profile_summary", "key_competencies"):
                 if _ai_col not in cols:
                     conn.execute(text(f"ALTER TABLE candidates ADD COLUMN {_ai_col} TEXT"))

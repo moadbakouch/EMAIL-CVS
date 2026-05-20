@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
-# Build a fully self-contained AICV.app / DMG.
+# Build a self-contained AICV.app / DMG.
 # Run from the repo root:  bash scripts/build_package.sh
+#
+# CHANNELS (pick stability vs download size):
+#   (default)   offline  — bundled Ollama engine + bundled LLM model.
+#                          Zero network at first run. Most stable. SHIP THIS.
+#   LEAN=1      lean     — bundled Ollama engine, NO model. The user pulls
+#                          only the model via the in-app setup screen (the
+#                          fragile Ollama runtime is still bundled). Small DMG.
+#   NO_OLLAMA=1 minimal  — neither engine nor model bundled. Most fragile;
+#                          kept for completeness, not recommended.
+#
+# Each channel writes a distinctly-named DMG so they never overwrite each
+# other:  AICV-offline / AICV-lean / AICV-minimal _<version>_<arch>.dmg
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,6 +21,17 @@ FRONTEND_DIR="${REPO_ROOT}/frontend"
 BINARIES_DIR="${FRONTEND_DIR}/src-tauri/binaries"
 VENV="${REPO_ROOT}/venv"
 PYTHON="${VENV}/bin/python"
+
+if [ "${NO_OLLAMA:-0}" = "1" ]; then
+  CHANNEL="minimal"
+elif [ "${LEAN:-0}" = "1" ]; then
+  CHANNEL="lean"
+else
+  CHANNEL="offline"
+fi
+echo "============================================================"
+echo "  Building channel: ${CHANNEL}"
+echo "============================================================"
 
 echo "==> 0/7  Generate app icons"
 bash "${REPO_ROOT}/scripts/generate_icons.sh"
@@ -133,16 +156,16 @@ echo "     Wrote: ${BACKEND_DEST}"
 
 echo "==> 6/7  Bundle LLM model (offline use on other Macs)"
 RES_MODELS="${FRONTEND_DIR}/src-tauri/resources/ollama_models"
-if [ "${NO_OLLAMA:-0}" = "1" ]; then
-  # Lean variant: ship NO model. tauri.conf still references
+if [ "${CHANNEL}" != "offline" ]; then
+  # lean / minimal: ship NO model. tauri.conf still references
   # resources/ollama_models, so leave a tiny placeholder dir (a .keep) so the
   # bundle resolves and nothing multi-GB is shipped. run.py finds no
   # manifests/ there and skips the copy; the user pulls the model via the
-  # in-app setup screen exactly as on the dev machine.
+  # in-app setup screen (using the bundled Ollama engine, except in minimal).
   rm -rf "${RES_MODELS}"
   mkdir -p "${RES_MODELS}"
   : > "${RES_MODELS}/.keep"
-  echo "     NO_OLLAMA=1 — model not bundled (placeholder only)"
+  echo "     channel=${CHANNEL} — LLM model NOT bundled (placeholder only)"
 else
 # Ship the Ollama model the app uses so a fresh Mac with no internet/Ollama
 # still extracts CVs + fills the AI fields. Staged in Ollama's own on-disk
@@ -205,8 +228,25 @@ fi
 echo "==> 7/7  Build Tauri app"
 cd "${FRONTEND_DIR}"
 npm install --silent
-npm run tauri build
+# CI=true makes Tauri's bundle_dmg.sh take its --sandbox-safe path: it skips
+# the cosmetic Finder AppleScript that REQUIRES an interactive GUI/automation
+# session and otherwise hard-fails the DMG step (leaving /Volumes/AICV stuck
+# mounted). The resulting DMG is functionally identical — just a plain
+# installer window. This makes the build repeatable in headless/CI contexts.
+CI=true npm run tauri build
 
-echo ""
-echo "Done! DMG is in ${FRONTEND_DIR}/src-tauri/target/release/bundle/dmg/"
-ls "${FRONTEND_DIR}/src-tauri/target/release/bundle/dmg/" 2>/dev/null || true
+DMG_DIR="${FRONTEND_DIR}/src-tauri/target/release/bundle/dmg"
+SRC_DMG="$(ls -t "${DMG_DIR}"/AICV_*.dmg 2>/dev/null | head -1 || true)"
+if [ -n "${SRC_DMG}" ]; then
+  # Stamp the channel into the filename so offline/lean/minimal builds coexist
+  # instead of overwriting AICV_<ver>_<arch>.dmg.
+  CHANNEL_DMG="$(echo "${SRC_DMG}" | sed "s|/AICV_|/AICV-${CHANNEL}_|")"
+  cp -f "${SRC_DMG}" "${CHANNEL_DMG}"
+  echo ""
+  echo "Done! channel=${CHANNEL}"
+  echo "  ${CHANNEL_DMG}"
+else
+  echo ""
+  echo "WARNING: no AICV_*.dmg found in ${DMG_DIR}"
+fi
+ls -lh "${DMG_DIR}"/*.dmg 2>/dev/null || true

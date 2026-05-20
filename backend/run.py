@@ -200,4 +200,8 @@ else:
 
 import uvicorn  # noqa: E402
 
-uvicorn.run("app.main:app", host="127.0.0.1", port=8000, log_level="warning")
+# Port 8771 (not 8000) so the bundled backend never collides with other
+# local dev servers (Django/FastAPI defaults love 8000). Override with
+# AICV_BACKEND_PORT if 8771 is ever taken too.
+_PORT = int(os.environ.get("AICV_BACKEND_PORT", "8771"))
+uvicorn.run("app.main:app", host="127.0.0.1", port=_PORT, log_level="warning")

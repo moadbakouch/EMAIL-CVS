@@ -1,6 +1,7 @@
 import { Child, Command } from "@tauri-apps/api/shell";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ActiveFilterChips } from "./components/ActiveFilterChips";
 import { CandidateTable } from "./components/CandidateTable";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConsultantProfile } from "./components/ConsultantProfile";
@@ -349,6 +350,8 @@ export default function App() {
           </div>
         </main>
       ) : (
+        <>
+        <ActiveFilterChips />
         <main className="min-h-0 flex-1 overflow-hidden flex items-stretch p-2">
           <div
             style={{ width: sidebarWidth, minWidth: sidebarWidth }}
@@ -372,6 +375,7 @@ export default function App() {
             </>
           )}
         </main>
+        </>
       )}
 
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
